@@ -1,8 +1,10 @@
 import AppKit
 import os
 
-/// A push-to-talk shortcut: either a modifier key on its own (Fn, Right ⌥, …) or a key with
-/// optional modifiers (⌃⌥Space, F5, …).
+/// A push-to-talk shortcut, any of:
+/// - one modifier key on its own (Fn, Right ⌥, …)
+/// - several modifiers held together (⌃⌥, fn ⌘, …), stored with `chordKeyCode`
+/// - a key with optional modifiers (⌃⌥Space, fn Space, F5, …)
 struct Hotkey: Codable, Equatable {
     var keyCode: Int64
     /// `CGEventFlags` raw value, limited to `Hotkey.modifierMask`.
@@ -15,16 +17,35 @@ struct Hotkey: Codable, Equatable {
     static let rightOption = Hotkey(keyCode: 61, modifiers: CGEventFlags.maskAlternate.rawValue, modifierOnly: true)
     static let rightCommand = Hotkey(keyCode: 54, modifiers: CGEventFlags.maskCommand.rawValue, modifierOnly: true)
 
+    /// keyCode of a modifiers-only chord (no single physical key).
+    static let chordKeyCode: Int64 = -1
+
     var flags: CGEventFlags { CGEventFlags(rawValue: modifiers) }
+    var isChord: Bool { modifierOnly && keyCode == Self.chordKeyCode }
 
     var label: String {
+        if isChord { return Self.symbols(flags) }
         if modifierOnly { return Self.modifierNames[keyCode] ?? "Key \(keyCode)" }
-        var text = ""
+        return Self.symbols(flags) + (Self.keyNames[keyCode] ?? "Key \(keyCode)")
+    }
+
+    static func symbols(_ flags: CGEventFlags) -> String {
+        var text = flags.contains(.maskSecondaryFn) ? "fn " : ""
         if flags.contains(.maskControl) { text += "⌃" }
         if flags.contains(.maskAlternate) { text += "⌥" }
         if flags.contains(.maskShift) { text += "⇧" }
         if flags.contains(.maskCommand) { text += "⌘" }
-        return text + (Self.keyNames[keyCode] ?? "Key \(keyCode)")
+        return text
+    }
+
+    static func modifierCount(_ flags: CGEventFlags) -> Int {
+        [CGEventFlags.maskCommand, .maskAlternate, .maskControl, .maskShift, .maskSecondaryFn]
+            .filter { flags.contains($0) }.count
+    }
+
+    /// macOS sets the fn flag by itself on F-keys, arrows and navigation keys.
+    static func impliesFn(_ keyCode: Int64) -> Bool {
+        isStandalone(keyCode) || [123, 124, 125, 126, 115, 116, 117, 119, 121].contains(keyCode)
     }
 
     static func flag(forModifierKey keyCode: Int64) -> CGEventFlags? {
@@ -78,6 +99,9 @@ final class HotkeyMonitor {
     var onPress: (() -> Void)?
     var onRelease: (() -> Void)?
     var onActiveChange: ((Bool) -> Void)?
+    /// Another key was pressed while holding a modifier hotkey: it was a shortcut (⌥←, ⌘C),
+    /// not dictation.
+    var onInterrupt: (() -> Void)?
 
     private(set) var isActive = false {
         didSet { if isActive != oldValue { onActiveChange?(isActive) } }
@@ -88,15 +112,19 @@ final class HotkeyMonitor {
     private var source: CFRunLoopSource?
     private var retryTimer: Timer?
     private var isDown = false
+    /// Set after an interrupt; ignore the hotkey until its modifiers are released.
+    private var interrupted = false
 
     // Shortcut recording: the next key press becomes the new hotkey instead of dictating.
     private var onRecorded: ((Hotkey?) -> Void)?
-    private var recordingModifier: Int64?
+    private var recordedFlags: CGEventFlags = []
+    private var lastModifierKey: Int64?
 
     /// Changing the shortcut just swaps what the existing tap listens for.
     func setHotkey(_ hotkey: Hotkey) {
         self.hotkey = hotkey
         isDown = false
+        interrupted = false
         Log.app.notice("Hotkey set to \(hotkey.label, privacy: .public)")
     }
 
@@ -132,7 +160,8 @@ final class HotkeyMonitor {
     /// Captures the next shortcut the user presses. Esc cancels (callback gets nil).
     func record(_ completion: @escaping (Hotkey?) -> Void) {
         onRecorded = completion
-        recordingModifier = nil
+        recordedFlags = []
+        lastModifierKey = nil
     }
 
     func cancelRecording() {
@@ -171,8 +200,21 @@ final class HotkeyMonitor {
         if onRecorded != nil { return record(type: type, keyCode: keyCode, event: event) }
 
         if hotkey.modifierOnly {
-            guard type == .flagsChanged, keyCode == hotkey.keyCode else { return false }
-            setDown(event.flags.contains(hotkey.flags))
+            if type == .keyDown, isDown {
+                isDown = false
+                interrupted = true
+                onInterrupt?()
+                return false
+            }
+            guard type == .flagsChanged else { return false }
+            let held = hotkey.isChord
+                ? event.flags.intersection(Hotkey.modifierMask).isSuperset(of: hotkey.flags)
+                : event.flags.contains(hotkey.flags)
+            if interrupted {
+                if !held { interrupted = false }
+                return false
+            }
+            if hotkey.isChord || keyCode == hotkey.keyCode { setDown(held) }
             return false
         }
 
@@ -180,9 +222,7 @@ final class HotkeyMonitor {
         switch type {
         case .keyDown:
             if isDown { return true } // key auto-repeat while holding
-            // Fn is set automatically on F-keys and arrows, so it's ignored when matching.
-            let pressed = event.flags.intersection(Hotkey.modifierMask).subtracting(.maskSecondaryFn)
-            guard pressed == hotkey.flags.subtracting(.maskSecondaryFn) else { return false }
+            guard pressedModifiers(event, keyCode) == comparableFlags(hotkey) else { return false }
             setDown(true)
             return true
         case .keyUp:
@@ -194,6 +234,17 @@ final class HotkeyMonitor {
         }
     }
 
+    /// Modifiers held for a key press; fn only counts where macOS doesn't add it by itself.
+    private func pressedModifiers(_ event: CGEvent, _ keyCode: Int64) -> CGEventFlags {
+        var flags = event.flags.intersection(Hotkey.modifierMask)
+        if Hotkey.impliesFn(keyCode) { flags.remove(.maskSecondaryFn) }
+        return flags
+    }
+
+    private func comparableFlags(_ hotkey: Hotkey) -> CGEventFlags {
+        Hotkey.impliesFn(hotkey.keyCode) ? hotkey.flags.subtracting(.maskSecondaryFn) : hotkey.flags
+    }
+
     private func setDown(_ down: Bool) {
         guard down != isDown else { return }
         isDown = down
@@ -201,9 +252,9 @@ final class HotkeyMonitor {
     }
 
     private func record(type: CGEventType, keyCode: Int64, event: CGEvent) -> Bool {
-        let modifiers = event.flags.intersection(Hotkey.modifierMask).subtracting(.maskSecondaryFn)
         switch type {
         case .keyDown:
+            let modifiers = pressedModifiers(event, keyCode)
             if keyCode == 53, modifiers.isEmpty {
                 finishRecording(nil)
             } else if !modifiers.isEmpty || Hotkey.isStandalone(keyCode) {
@@ -213,11 +264,18 @@ final class HotkeyMonitor {
             return true
         case .flagsChanged:
             guard let flag = Hotkey.flag(forModifierKey: keyCode) else { return false }
-            if event.flags.contains(flag) {
-                recordingModifier = keyCode
-            } else if recordingModifier == keyCode {
-                // A modifier pressed and released on its own becomes a hold-to-talk key.
-                finishRecording(Hotkey(keyCode: keyCode, modifiers: flag.rawValue, modifierOnly: true))
+            let held = event.flags.intersection(Hotkey.modifierMask)
+            if !held.isEmpty {
+                recordedFlags.formUnion(held)
+                if held.contains(flag) { lastModifierKey = keyCode }
+            } else if !recordedFlags.isEmpty {
+                // Modifiers pressed and released with no other key: hold-to-talk on them alone.
+                if Hotkey.modifierCount(recordedFlags) == 1, let key = lastModifierKey,
+                   let single = Hotkey.flag(forModifierKey: key) {
+                    finishRecording(Hotkey(keyCode: key, modifiers: single.rawValue, modifierOnly: true))
+                } else {
+                    finishRecording(Hotkey(keyCode: Hotkey.chordKeyCode, modifiers: recordedFlags.rawValue, modifierOnly: true))
+                }
             }
             return false
         case .keyUp:
@@ -230,7 +288,8 @@ final class HotkeyMonitor {
     private func finishRecording(_ hotkey: Hotkey?) {
         let completion = onRecorded
         onRecorded = nil
-        recordingModifier = nil
+        recordedFlags = []
+        lastModifierKey = nil
         completion?(hotkey)
     }
 }

@@ -43,6 +43,8 @@ Debug log:
 - **Local Whisper:** OpenAI's Whisper runs on the Neural Engine via [WhisperKit](https://github.com/argmaxinc/WhisperKit). It's offline, writes বাংলা directly, and the model downloads inside the app (Settings → Dictation). You can also point it at a WhisperKit CoreML folder you already have; whisper.cpp `.bin` files aren't compatible.
 - **Wispr Flow-style cleanup:** removes fillers (um, uh, মানে, আসলে, হুম…), stutters and false starts, and applies spoken corrections ("7, no wait, 8" → "8") without rephrasing anything else. Claude does it fully; without a key, a basic offline pass removes hesitation sounds and stutters.
 - **Light and dark mode:** follows the system, or set it in Settings → General → Appearance.
+- **Multi-key shortcuts:** one key, a combo (⌃⌥Space, fn Space) or several modifiers held together (⌃⌥). Pressing another key while holding a modifier shortcut cancels, so ⌥ and ⌘ shortcuts never start a dictation by accident.
+- **Main window:** sidebar with Home (stats: words, speed, time saved), History (search, Today/Yesterday/Earlier, copy, delete) and Settings as cards.
 - **No text field?** A card shows what you said, with a Copy button (like Wispr Flow).
 - **Menu bar popover:** a talk button, a বাংলা / Banglish / English switch, and recent dictations you can click to copy.
 

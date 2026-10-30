@@ -61,13 +61,12 @@ struct MenuBarView: View {
 
     private var footer: some View {
         HStack(spacing: 4) {
-            SettingsLink {
+            Button { HomeWindowController.shared.show(page: .settings) } label: {
                 FooterLabel(icon: "gearshape", text: "Settings")
             }
             .buttonStyle(PressableStyle())
-            .simultaneousGesture(TapGesture().onEnded { NSApp.activate() })
 
-            Button { HomeWindowController.shared.show() } label: {
+            Button { HomeWindowController.shared.show(page: .home) } label: {
                 FooterLabel(icon: "macwindow", text: "Open Echo")
             }
             .buttonStyle(PressableStyle())
@@ -233,7 +232,7 @@ private struct RecentList: View {
                     .tracking(0.8)
                     .foregroundStyle(Brand.muted)
                 Spacer()
-                Button("Clear") { state.history.removeAll() }
+                Button("Clear") { state.clearHistory() }
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
                     .foregroundStyle(Brand.muted)

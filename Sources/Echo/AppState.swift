@@ -22,9 +22,19 @@ final class AppState: ObservableObject {
     @Published var levels: [Float] = Array(repeating: 0, count: AppState.waveformBars)
     /// What the streaming engine has heard so far, shown live in the HUD.
     @Published var liveText = ""
-    @Published var history: [String] = UserDefaults.standard.stringArray(forKey: "history") ?? [] {
-        didSet { UserDefaults.standard.set(history, forKey: "history") }
+    /// Past dictations, newest first, with when and how long, for History and the stats.
+    @Published private(set) var entries: [DictationEntry] = AppState.loadEntries() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(entries), forKey: "history.v2") }
     }
+    var history: [String] { entries.map(\.text) }
+    /// Lifetime totals (kept when history is cleared).
+    @Published private(set) var stats: DictationStats = AppState.loadStats() {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(stats), forKey: "stats") }
+    }
+
+    func clearHistory() { entries.removeAll() }
+
+    func deleteEntry(_ entry: DictationEntry) { entries.removeAll { $0.id == entry.id } }
     var lastTranscript: String { history.first ?? "" }
     /// The history entry just copied from the menu bar, for a brief "Copied" tick.
     @Published var justCopied: String?
@@ -55,7 +65,7 @@ final class AppState: ObservableObject {
     }
 
     static let waveformBars = 18
-    static let historyLimit = 20
+    static let historyLimit = 200
 
     // @AppStorage inside an ObservableObject doesn't publish by itself, hence the willSets.
     @AppStorage("language") var language: DictationLanguage = .banglaScript {
@@ -101,6 +111,7 @@ final class AppState: ObservableObject {
         }
         hotkeyMonitor.onPress = { [weak self] in self?.beginDictation() }
         hotkeyMonitor.onRelease = { [weak self] in self?.endDictation() }
+        hotkeyMonitor.onInterrupt = { [weak self] in self?.endDictation(discard: true) }
         hotkeyMonitor.onActiveChange = { [weak self] active in self?.hotkeyActive = active }
         hotkeyMonitor.start(hotkey: hotkey)
 
@@ -145,6 +156,21 @@ final class AppState: ObservableObject {
 
     func cancelHotkeyRecording() {
         hotkeyMonitor.cancelRecording()
+    }
+
+    private static func loadEntries() -> [DictationEntry] {
+        if let data = UserDefaults.standard.data(forKey: "history.v2"),
+           let entries = try? JSONDecoder().decode([DictationEntry].self, from: data) {
+            return entries
+        }
+        // Migrate the earlier plain-text history.
+        return (UserDefaults.standard.stringArray(forKey: "history") ?? [])
+            .map { DictationEntry(text: $0, date: Date(), seconds: 0) }
+    }
+
+    private static func loadStats() -> DictationStats {
+        UserDefaults.standard.data(forKey: "stats")
+            .flatMap { try? JSONDecoder().decode(DictationStats.self, from: $0) } ?? DictationStats()
     }
 
     private static func loadHotkey() -> Hotkey {
@@ -215,15 +241,17 @@ final class AppState: ObservableObject {
         hud.show(state: self)
     }
 
-    private func endDictation(force: Bool = false) {
+    /// `discard`: throw the recording away (the hotkey turned out to be part of a shortcut).
+    private func endDictation(force: Bool = false, discard: Bool = false) {
         guard phase == .listening, let session else { return }
+        let duration = recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0
         let url = recorder.stop()
         recorder.onBuffer = nil
         self.session = nil
         level = 0
         levels = Array(repeating: 0, count: Self.waveformBars)
 
-        if !force, let started = recordingStartedAt, Date().timeIntervalSince(started) < minimumHold {
+        if discard || (!force && duration < minimumHold) {
             session.cancel()
             try? FileManager.default.removeItem(at: url)
             phase = .idle
@@ -233,10 +261,10 @@ final class AppState: ObservableObject {
 
         play("Pop")
         phase = .transcribing
-        Task { await process(session, recording: url) }
+        Task { await process(session, recording: url, duration: duration) }
     }
 
-    private func process(_ session: DictationSession, recording url: URL) async {
+    private func process(_ session: DictationSession, recording url: URL, duration: TimeInterval) async {
         defer { try? FileManager.default.removeItem(at: url) }
         let started = Date()
         do {
@@ -252,8 +280,10 @@ final class AppState: ObservableObject {
                 notify("Didn't catch that")
                 return
             }
-            history.insert(text, at: 0)
-            if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
+            let entry = DictationEntry(text: text, date: Date(), seconds: duration)
+            entries.insert(entry, at: 0)
+            if entries.count > Self.historyLimit { entries.removeLast(entries.count - Self.historyLimit) }
+            stats.add(entry)
             deliver(text)
             if let failure = aiFailure {
                 aiFailure = nil
@@ -388,6 +418,34 @@ final class AppState: ObservableObject {
             self.hud.hide()
         }
     }
+}
+
+struct DictationEntry: Codable, Equatable, Identifiable {
+    var id = UUID()
+    let text: String
+    let date: Date
+    /// How long the hotkey was held.
+    let seconds: TimeInterval
+
+    var words: Int { text.split(whereSeparator: \.isWhitespace).count }
+}
+
+struct DictationStats: Codable, Equatable {
+    var words = 0
+    var dictations = 0
+    var seconds: TimeInterval = 0
+
+    mutating func add(_ entry: DictationEntry) {
+        words += entry.words
+        dictations += 1
+        seconds += entry.seconds
+    }
+
+    /// Speaking speed in words per minute.
+    var wordsPerMinute: Int { seconds > 0 ? Int(Double(words) / (seconds / 60)) : 0 }
+
+    /// Minutes saved versus typing the same words at 40 wpm.
+    var minutesSaved: Int { max(0, Int(Double(words) / 40 - seconds / 60)) }
 }
 
 enum EngineKind: String, CaseIterable, Identifiable {
