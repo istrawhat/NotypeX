@@ -44,7 +44,7 @@ private struct GeneralTab: View {
             } header: {
                 Text("Push to talk")
             } footer: {
-                Text("Hold the shortcut while you speak; let go to paste. Pick a single modifier (like Right ⌥) or record any combination.")
+                Text("Hold the shortcut while you speak; let go to paste. Click Record New and press any key or combination: a single modifier like Right ⌥, or something like ⌃⌥Space or F5.")
             }
 
             Section("General") {
@@ -77,14 +77,6 @@ private struct ShortcutRecorder: View {
                     Keycap(text: state.hotkey.label)
                     Button("Record New…") { state.recordHotkey() }
                         .disabled(!state.hotkeyActive)
-                }
-            }
-        }
-        LabeledContent("Presets") {
-            HStack(spacing: 6) {
-                ForEach(Hotkey.presets, id: \.keyCode) { preset in
-                    Button(preset.label) { state.hotkey = preset }
-                        .disabled(state.hotkey == preset)
                 }
             }
         }

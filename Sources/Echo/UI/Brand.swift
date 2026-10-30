@@ -13,6 +13,7 @@ enum Brand {
     static let keycap = Color.dynamic(light: 0xFFFFFF, dark: 0x2E2E2A)
     static let lavender = Color(hex: 0xF0D7FF)
     static let onLavender = Color(hex: 0x1A1A1A) // text on lavender, in both modes
+    static let pill = Color(hex: 0x1A1A1A) // the dictation pill is black in both modes
     static let teal = Color.dynamic(light: 0x034F46, dark: 0x0B6E61)
     static let coral = Color(hex: 0xFF6C4C)
 

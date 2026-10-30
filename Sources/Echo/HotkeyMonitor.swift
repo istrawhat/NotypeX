@@ -14,7 +14,6 @@ struct Hotkey: Codable, Equatable {
     static let fn = Hotkey(keyCode: 63, modifiers: CGEventFlags.maskSecondaryFn.rawValue, modifierOnly: true)
     static let rightOption = Hotkey(keyCode: 61, modifiers: CGEventFlags.maskAlternate.rawValue, modifierOnly: true)
     static let rightCommand = Hotkey(keyCode: 54, modifiers: CGEventFlags.maskCommand.rawValue, modifierOnly: true)
-    static let presets: [Hotkey] = [.fn, .rightOption, .rightCommand]
 
     var flags: CGEventFlags { CGEventFlags(rawValue: modifiers) }
 

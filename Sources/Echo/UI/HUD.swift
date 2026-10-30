@@ -91,8 +91,8 @@ struct HUDView: View {
         .frame(height: 40)
         .background {
             Capsule()
-                .fill(Brand.ink)
-                .overlay(Capsule().strokeBorder(.white.opacity(0.08), lineWidth: 1))
+                .fill(Brand.pill)
+                .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1))
                 .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
