@@ -23,7 +23,6 @@ struct MenuBarView: View {
         }
         .frame(width: 340)
         .background(Brand.cream)
-        .environment(\.colorScheme, .light)
     }
 
     private var header: some View {
@@ -70,11 +69,6 @@ struct MenuBarView: View {
 
             Button { HomeWindowController.shared.show() } label: {
                 FooterLabel(icon: "macwindow", text: "Open Echo")
-            }
-            .buttonStyle(PressableStyle())
-
-            Button { OnboardingController.shared.show() } label: {
-                FooterLabel(icon: "checklist", text: "Setup")
             }
             .buttonStyle(PressableStyle())
 
@@ -128,7 +122,7 @@ struct TalkButton: View {
                         .frame(width: 44, height: 44)
                     Image(systemName: listening ? "stop.fill" : "mic.fill")
                         .font(.system(size: listening ? 15 : 17, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(listening ? Color.white : Brand.cream)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     if listening {
@@ -170,7 +164,7 @@ struct LanguageSwitch: View {
                 Button { state.language = option } label: {
                     Text(option.shortLabel)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(selected ? Brand.ink : Brand.muted)
+                        .foregroundStyle(selected ? Brand.onLavender : Brand.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
                         .background {
@@ -194,7 +188,7 @@ struct CleanupToggle: View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Brand.ink)
+                .foregroundStyle(Brand.onLavender)
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.lavender))
             VStack(alignment: .leading, spacing: 1) {
@@ -281,7 +275,7 @@ struct Keycap: View {
             .foregroundStyle(Brand.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Brand.keycap))
             .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Brand.ink.opacity(0.15)))
             .shadow(color: Brand.ink.opacity(0.08), radius: 0, y: 1)
     }
@@ -294,7 +288,7 @@ private struct FooterLabel: View {
     var body: some View {
         HStack(spacing: 5) {
             Image(systemName: icon).font(.system(size: 11, weight: .medium))
-            Text(text).font(.system(size: 12, weight: .medium))
+            Text(text).font(.system(size: 12, weight: .medium)).lineLimit(1).fixedSize()
         }
         .foregroundStyle(Brand.muted)
         .padding(.horizontal, 8)

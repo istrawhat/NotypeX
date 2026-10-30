@@ -122,7 +122,6 @@ struct TranscriptCardView: View {
                 .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
         }
         .padding(20) // room for the shadow inside the panel
-        .environment(\.colorScheme, .light)
     }
 }
 

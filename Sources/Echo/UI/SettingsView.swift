@@ -48,6 +48,10 @@ private struct GeneralTab: View {
             }
 
             Section("General") {
+                Picker("Appearance", selection: $state.appearance) {
+                    ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 Toggle("Launch Echo at login", isOn: $state.launchAtLogin)
                 Toggle("Play start and stop sounds", isOn: $state.soundsEnabled)
             }

@@ -1,15 +1,37 @@
 import Foundation
 
-/// Basic cleanup without an API key: drops English filler sounds, capitalizes, and adds the
-/// closing punctuation. (Bengali fillers and repeated words are left alone: "ki ki" or
-/// "bhalo bhalo" are usually meant.) The full Flow-style edit needs Claude or Gemini.
+/// Basic cleanup without an API key: drops filler sounds and stuttered pronouns, capitalizes,
+/// and adds the closing punctuation. Word fillers that can also carry meaning (মানে, to, like)
+/// and intentional repetition ("ki ki", "bhalo bhalo") are left for Claude to judge.
 enum OfflineCleanup {
-    private static let fillers: Set<String> = ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "hmm", "hm", "mm"]
+    /// Pure hesitation sounds, never meaningful.
+    private static let fillers: Set<String> = [
+        "um", "umm", "ummm", "uh", "uhh", "uhm", "er", "erm", "hmm", "hmmm", "hm", "mm", "ah", "eh",
+        "হুম", "হুমম", "উম", "উমম", "আঁ", "এঁ", "অ্যাঁ",
+    ]
+
+    /// Words people stutter on; a repeat of these is never intended.
+    private static let stutterable: Set<String> = [
+        "i", "the", "a", "to", "and", "we", "it", "is", "that", "this", "you", "my",
+        "আমি", "আমার", "তুমি", "তোমার", "সে", "এটা", "ami", "amar", "tumi", "tomar",
+    ]
 
     static func clean(_ text: String) -> String {
-        var result = text
-            .split(separator: " ")
-            .filter { !fillers.contains($0.lowercased().trimmingCharacters(in: .punctuationCharacters)) }
+        var words = [Substring]()
+        for word in text.split(separator: " ") {
+            let bare = word.lowercased().trimmingCharacters(in: .punctuationCharacters)
+            if fillers.contains(bare) {
+                // "we should, hmm, go" → "we should go": the filler's commas go with it.
+                if word.hasSuffix(","), let last = words.last, last.hasSuffix(",") {
+                    words[words.count - 1] = last.dropLast()
+                }
+                continue
+            }
+            if let last = words.last, stutterable.contains(bare),
+               last.lowercased().trimmingCharacters(in: .punctuationCharacters) == bare { continue }
+            words.append(word)
+        }
+        var result = words
             .map { $0 == "i" ? "I" : $0.hasPrefix("i'") ? "I" + $0.dropFirst() : $0 }
             .joined(separator: " ")
             .replacingOccurrences(of: " ,", with: ",")

@@ -20,8 +20,7 @@ final class OnboardingController {
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .aqua)
-            window.backgroundColor = NSColor(Brand.cream)
+            window.backgroundColor = Brand.creamNS
             window.contentView = NSHostingView(rootView: OnboardingView().environmentObject(AppState.shared))
             window.center()
             self.window = window
@@ -93,7 +92,6 @@ struct OnboardingView: View {
         .padding(.bottom, 24)
         .frame(width: 540)
         .background(Brand.cream.ignoresSafeArea())
-        .environment(\.colorScheme, .light)
     }
 }
 

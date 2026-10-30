@@ -41,6 +41,8 @@ Debug log:
 - **Fast:** the on-device engine transcribes while you speak (text is ready ~150 ms after release), shows live text in the HUD, and keeps the model loaded.
 - **Accurate:** Gemini as a speech engine writes বাংলা directly; the Whisper API is also available. Claude or Gemini handles cleanup and বাংলা spelling.
 - **Local Whisper:** OpenAI's Whisper runs on the Neural Engine via [WhisperKit](https://github.com/argmaxinc/WhisperKit). It's offline, writes বাংলা directly, and the model downloads inside the app (Settings → Dictation). You can also point it at a WhisperKit CoreML folder you already have; whisper.cpp `.bin` files aren't compatible.
+- **Wispr Flow-style cleanup:** removes fillers (um, uh, মানে, আসলে, হুম…), stutters and false starts, and applies spoken corrections ("7, no wait, 8" → "8") without rephrasing anything else. Claude does it fully; without a key, a basic offline pass removes hesitation sounds and stutters.
+- **Light and dark mode:** follows the system, or set it in Settings → General → Appearance.
 - **No text field?** A card shows what you said, with a Copy button (like Wispr Flow).
 - **Menu bar popover:** a talk button, a বাংলা / Banglish / English switch, and recent dictations you can click to copy.
 

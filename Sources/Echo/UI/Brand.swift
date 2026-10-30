@@ -3,15 +3,20 @@ import SwiftUI
 
 /// Echo's palette: warm cream paper, ink-black type, lavender for actions, deep teal for
 /// "ready", coral for recording. The live indicator is a black pill with white bars.
+/// Every color has a dark-mode twin: warm charcoal paper with cream type.
 enum Brand {
-    static let cream = Color(hex: 0xFFFFEB)
-    static let surface = Color(hex: 0xF5F5E1) // cards on cream
-    static let line = Color(hex: 0xE4E4D0) // hairlines, inactive fills
-    static let ink = Color(hex: 0x1A1A1A)
-    static let muted = Color(hex: 0x71716E)
+    static let cream = Color.dynamic(light: 0xFFFFEB, dark: 0x171715) // window background
+    static let surface = Color.dynamic(light: 0xF5F5E1, dark: 0x222220) // cards
+    static let line = Color.dynamic(light: 0xE4E4D0, dark: 0x34342F) // hairlines, inactive fills
+    static let ink = Color.dynamic(light: 0x1A1A1A, dark: 0xF4F4E6) // primary text
+    static let muted = Color.dynamic(light: 0x71716E, dark: 0x9C9C94) // secondary text
+    static let keycap = Color.dynamic(light: 0xFFFFFF, dark: 0x2E2E2A)
     static let lavender = Color(hex: 0xF0D7FF)
-    static let teal = Color(hex: 0x034F46)
+    static let onLavender = Color(hex: 0x1A1A1A) // text on lavender, in both modes
+    static let teal = Color.dynamic(light: 0x034F46, dark: 0x0B6E61)
     static let coral = Color(hex: 0xFF6C4C)
+
+    static let creamNS = NSColor.dynamic(light: 0xFFFFEB, dark: 0x171715)
 
     /// Headline type: an elegant serif, like a printed page.
     static func display(_ size: CGFloat, italic: Bool = false) -> Font {
@@ -53,7 +58,7 @@ struct LavenderButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(Brand.ink)
+            .foregroundStyle(Brand.onLavender)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.lavender))
@@ -76,7 +81,36 @@ struct OutlineButtonStyle: ButtonStyle {
     }
 }
 
+/// System / Light / Dark, applied app-wide.
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
+extension NSColor {
+    static func dynamic(light: UInt32, dark: UInt32) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let hex = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        }
+    }
+}
+
 extension Color {
+    static func dynamic(light: UInt32, dark: UInt32) -> Color {
+        Color(nsColor: .dynamic(light: light, dark: dark))
+    }
+
     init(hex: UInt32) {
         self.init(.sRGB,
                   red: Double((hex >> 16) & 0xFF) / 255,

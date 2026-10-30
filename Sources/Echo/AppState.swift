@@ -68,6 +68,10 @@ final class AppState: ObservableObject {
     }
     @AppStorage("polishEnabled") var polishEnabled = false { willSet { objectWillChange.send() } }
     @AppStorage("soundsEnabled") var soundsEnabled = true { willSet { objectWillChange.send() } }
+    @AppStorage("appearance") var appearance: AppearanceMode = .system {
+        willSet { objectWillChange.send() }
+        didSet { NSApp.appearance = appearance.nsAppearance }
+    }
     @AppStorage("cloudBaseURL") var cloudBaseURL = "https://api.groq.com/openai/v1"
     @AppStorage("cloudModel") var cloudModel = "whisper-large-v3-turbo"
     @AppStorage("polishModel") var polishModel = "claude-haiku-5-5" { willSet { objectWillChange.send() } }
@@ -86,6 +90,7 @@ final class AppState: ObservableObject {
     private let minimumHold: TimeInterval = 0.25
 
     func start() {
+        NSApp.appearance = appearance.nsAppearance
         polishModel = AIModels.normalizedClaude(polishModel)
         geminiModel = AIModels.normalizedGemini(geminiModel)
         recorder.onLevel = { [weak self] level in

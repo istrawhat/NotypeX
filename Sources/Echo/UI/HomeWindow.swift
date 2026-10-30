@@ -21,8 +21,7 @@ final class HomeWindowController {
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: .aqua)
-            window.backgroundColor = NSColor(Brand.cream)
+            window.backgroundColor = Brand.creamNS
             window.minSize = NSSize(width: 700, height: 480)
             window.contentView = NSHostingView(rootView: HomeView().environmentObject(AppState.shared))
             window.center()
@@ -51,7 +50,6 @@ struct HomeView: View {
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Brand.cream.ignoresSafeArea())
-        .environment(\.colorScheme, .light)
     }
 
     private var header: some View {

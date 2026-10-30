@@ -2,11 +2,19 @@ import Foundation
 
 /// Instructions shared by every LLM provider (Claude, Gemini), for both cleanup and transcription.
 enum Prompts {
+    /// Wispr Flow-style light edit: take out the noise of speaking, keep everything else as said.
     static let cleanup = """
-    Clean up the dictated text: remove filler words (um, uh, like, you know; in Bengali "মানে", \
-    "আসলে", "তো" only when they are fillers), fix punctuation and capitalization, and apply spoken \
-    self-corrections ("at 3, no wait, 4" → "at 4"). Format spoken lists as lists. Keep the speaker's \
-    wording, meaning and tone.
+    Clean up the dictation the way a good transcriber would, changing as little as possible:
+    - Remove filler words and sounds: um, uh, er, hmm, like / you know / I mean (only when used as \
+    filler); in Bengali (either script) মানে, আসলে, ইয়ে, এই, তো, হুম, উম, আ, বুঝলে, \
+    mane, ashole, iye, ei, to, matlab, only when they are fillers and not part of the meaning.
+    - Remove stutters and repeated words ("I I think" → "I think", "আমি আমি যাব" → "আমি যাব"), \
+    but keep intentional Bengali repetition ("ভালো ভালো", "কি কি").
+    - Apply self-corrections and drop false starts: "at 3, no wait, 4" → "at 4"; \
+    "কাল সাতটায়, না না, আটটায় আসব" → "কাল আটটায় আসব।"; "send it to, sorry, email it to Rahim" → \
+    "Email it to Rahim."
+    - Fix punctuation and capitalization.
+    Don't rephrase, shorten, reorder or change the tone; every other word stays as spoken.
     """
 
     static let toBengaliScript = """
