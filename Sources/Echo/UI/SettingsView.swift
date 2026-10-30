@@ -260,19 +260,19 @@ private struct AITab: View {
     }
 }
 
-/// Settings-field mirror of the Keychain. (A plain ObservableObject rather than @State,
+/// Settings-field mirror of the saved keys. (A plain ObservableObject rather than @State,
 /// because SwiftUI's macro plugins only ship with full Xcode, not the Command Line Tools.)
 final class APIKeys: ObservableObject {
     /// One shared store, so Settings, the setup window and dictation always agree on the key.
     static let shared = APIKeys()
 
-    @Published var cloudSTT = Keychain.get(.cloudSTT) ?? "" {
+    @Published var cloudSTT = SecretStore.get(.cloudSTT) ?? "" {
         didSet { scheduleCommit() }
     }
-    @Published var anthropic = Keychain.get(.anthropic) ?? "" {
+    @Published var anthropic = SecretStore.get(.anthropic) ?? "" {
         didSet { scheduleCommit() }
     }
-    @Published var gemini = Keychain.get(.gemini) ?? "" {
+    @Published var gemini = SecretStore.get(.gemini) ?? "" {
         didSet { scheduleCommit() }
     }
     @Published var workspaceID = UserDefaults.standard.string(forKey: "anthropicWorkspaceID") ?? "" {
@@ -283,7 +283,7 @@ final class APIKeys: ObservableObject {
     @Published private(set) var anthropicCheck: KeyCheck = .none
 
     private var commitTask: Task<Void, Never>?
-    private var savedAnthropic = Keychain.get(.anthropic) ?? ""
+    private var savedAnthropic = SecretStore.get(.anthropic) ?? ""
     private var savedWorkspace = UserDefaults.standard.string(forKey: "anthropicWorkspaceID") ?? ""
 
     private init() {
@@ -302,18 +302,25 @@ final class APIKeys: ObservableObject {
 
     @MainActor
     private func commit() async {
-        Keychain.set(cloudSTT, for: .cloudSTT)
-        Keychain.set(gemini, for: .gemini)
+        SecretStore.set(cloudSTT, for: .cloudSTT)
+        SecretStore.set(gemini, for: .gemini)
 
-        let key = Keychain.clean(anthropic)
+        let key = SecretStore.clean(anthropic)
         let workspace = workspaceID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard key != savedAnthropic || workspace != savedWorkspace else { return }
+
+        // Only text that looks like a real key replaces the saved one, so a stray paste can't
+        // overwrite a working key.
+        if !key.isEmpty, let problem = AnthropicPolisher.formatProblem(key) {
+            anthropicCheck = .failed(problem + ". Your previous key is still saved")
+            return
+        }
 
         let wasEmpty = savedAnthropic.isEmpty
         UserDefaults.standard.set(workspace, forKey: "anthropicWorkspaceID")
         savedWorkspace = workspace
-        guard Keychain.set(key, for: .anthropic) || key.isEmpty else {
-            anthropicCheck = .failed("Couldn't save the key to your Keychain. Quit Echo, reopen, and paste it again")
+        guard SecretStore.set(key, for: .anthropic) || key.isEmpty else {
+            anthropicCheck = .failed("Couldn't save the key. Quit Echo, reopen, and paste it again")
             return
         }
         savedAnthropic = key
@@ -322,18 +329,18 @@ final class APIKeys: ObservableObject {
         await verify()
     }
 
-    /// Checks the key as saved in the Keychain, i.e. exactly what dictation will send.
+    /// Checks the key as saved, i.e. exactly what dictation will send.
     @MainActor
     func verify() async {
         AppState.shared.refreshKeys()
-        guard let key = Keychain.get(.anthropic) else {
+        guard let key = SecretStore.get(.anthropic) else {
             anthropicCheck = .none
             AppState.shared.claudeKeyCheck = .none
             return
         }
         anthropicCheck = .checking
         let result = await AnthropicPolisher.verify(apiKey: key)
-        guard Keychain.get(.anthropic) == key else { return } // the key changed meanwhile
+        guard SecretStore.get(.anthropic) == key else { return } // the key changed meanwhile
         anthropicCheck = result
         AppState.shared.claudeKeyCheck = result
     }

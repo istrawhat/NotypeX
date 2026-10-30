@@ -51,7 +51,7 @@ Debug log:
   (Fn / R⌥ / R⌘)          (AVAudioEngine)                  ├ AppleSpeechEngine (on-device)      (optional LLM cleanup)   (paste + restore clipboard)
                                │ level                      └ OpenAICompatibleEngine (cloud)
                                ▼
-                           HUD (floating pill, waveform)        AppState orchestrates · Keychain holds API keys
+                           HUD (floating pill, waveform)        AppState orchestrates · SecretStore holds API keys
 ```
 
 | Layer | Choice | Why |
@@ -64,7 +64,7 @@ Debug log:
 | Cloud STT | Any OpenAI-compatible `/audio/transcriptions` | Groq `whisper-large-v3-turbo` (default: fast and cheap), OpenAI `gpt-4o-transcribe`, or self-hosted. |
 | AI cleanup | Claude (`claude-haiku-5-5`), optional | Removes filler words, fixes punctuation and handles self-corrections. This cleanup is what makes Flow feel like Flow. |
 | Insertion | Pasteboard + synthesized ⌘V, then the clipboard is restored | Works in nearly every app. |
-| Secrets | macOS Keychain | Keys are never stored in plain prefs. |
+| Secrets | Private file (`~/Library/Application Support/Echo/keys.json`, mode 600) | The Keychain would ask for your password after every update of an app without an Apple team ID. |
 
 You can add a new engine by conforming to `TranscriptionEngine` (one method).
 

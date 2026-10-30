@@ -68,6 +68,11 @@ struct MenuBarView: View {
             .buttonStyle(PressableStyle())
             .simultaneousGesture(TapGesture().onEnded { NSApp.activate() })
 
+            Button { HomeWindowController.shared.show() } label: {
+                FooterLabel(icon: "macwindow", text: "Open Echo")
+            }
+            .buttonStyle(PressableStyle())
+
             Button { OnboardingController.shared.show() } label: {
                 FooterLabel(icon: "checklist", text: "Setup")
             }
@@ -88,7 +93,7 @@ struct MenuBarView: View {
     }
 }
 
-private struct StatusChip: View {
+struct StatusChip: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
@@ -110,7 +115,7 @@ private struct StatusChip: View {
 }
 
 /// Click to start/stop; also shows the hold-to-talk shortcut.
-private struct TalkButton: View {
+struct TalkButton: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
@@ -154,7 +159,7 @@ private struct TalkButton: View {
     }
 }
 
-private struct LanguageSwitch: View {
+struct LanguageSwitch: View {
     @EnvironmentObject var state: AppState
     private let options: [DictationLanguage] = [.banglaScript, .banglish, .english]
 
@@ -182,7 +187,7 @@ private struct LanguageSwitch: View {
     }
 }
 
-private struct CleanupToggle: View {
+struct CleanupToggle: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {

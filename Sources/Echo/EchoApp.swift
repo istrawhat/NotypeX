@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in
             let state = AppState.shared
             state.start()
+            HomeWindowController.shared.show()
             if !(state.micGranted && state.accessibilityGranted) || !UserDefaults.standard.bool(forKey: "onboarded") {
                 UserDefaults.standard.set(true, forKey: "onboarded")
                 OnboardingController.shared.show()
@@ -39,9 +40,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Opening Echo again (Finder, Spotlight, Dock) brings up the setup window.
+    /// Clicking the Dock icon (or opening Echo from Finder/Spotlight) brings back the main window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        Task { @MainActor in OnboardingController.shared.show() }
+        if !flag { Task { @MainActor in HomeWindowController.shared.show() } }
         return true
+    }
+
+    /// Closing the window keeps Echo in the menu bar so the hotkey keeps working.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 }

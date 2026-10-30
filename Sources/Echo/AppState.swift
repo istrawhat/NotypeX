@@ -290,15 +290,15 @@ final class AppState: ObservableObject {
     /// Set when the AI pass failed; shown after the (offline-processed) text is delivered.
     private var aiFailure: String?
 
-    /// Cached so views don't hit the Keychain on every redraw.
-    @Published private(set) var hasAIKey = Keychain.get(.anthropic) != nil
+    /// Cached so views don't read the key file on every redraw.
+    @Published private(set) var hasAIKey = SecretStore.get(.anthropic) != nil
 
     /// Result of checking the saved Claude key (set by `APIKeys`), shown in the popover when
     /// something's wrong.
     @Published var claudeKeyCheck: KeyCheck = .none
 
     func refreshKeys() {
-        hasAIKey = Keychain.get(.anthropic) != nil
+        hasAIKey = SecretStore.get(.anthropic) != nil
     }
 
     private func deliver(_ text: String) {
@@ -306,6 +306,12 @@ final class AppState: ObservableObject {
         hud.hide()
         guard accessibilityGranted else {
             // Can't synthesize ⌘V without Accessibility; show the text to copy instead.
+            card.show(text)
+            return
+        }
+        // Never type into Echo's own windows: dictating with Settings open would otherwise
+        // paste the words into a field like the API key.
+        if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier {
             card.show(text)
             return
         }
@@ -329,10 +335,10 @@ final class AppState: ObservableObject {
             guard LocalWhisper.shared.isDownloaded else { throw EchoError.modelNotDownloaded }
             return LocalWhisperEngine(language: language.whisperCode)
         case .gemini:
-            guard let key = Keychain.get(.gemini) else { throw EchoError.missingAPIKey("Gemini") }
+            guard let key = SecretStore.get(.gemini) else { throw EchoError.missingAPIKey("Gemini") }
             return GeminiEngine(apiKey: key, model: geminiModel, language: language, cleanup: polishEnabled)
         case .cloud:
-            guard let key = Keychain.get(.cloudSTT) else { throw EchoError.missingAPIKey("speech-to-text") }
+            guard let key = SecretStore.get(.cloudSTT) else { throw EchoError.missingAPIKey("speech-to-text") }
             return OpenAICompatibleEngine(baseURL: cloudBaseURL, model: cloudModel, apiKey: key,
                                           language: language.whisperCode)
         }
@@ -340,7 +346,7 @@ final class AppState: ObservableObject {
 
     /// AI cleanup runs on Claude.
     private func makeProcessor() -> TextProcessor? {
-        Keychain.get(.anthropic).map { AnthropicPolisher(apiKey: $0, model: polishModel) }
+        SecretStore.get(.anthropic).map { AnthropicPolisher(apiKey: $0, model: polishModel) }
     }
 
     // MARK: Helpers

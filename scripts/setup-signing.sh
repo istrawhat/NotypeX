@@ -38,4 +38,10 @@ EOF
 security import "$TMP/echo.p12" -k "$KEYCHAIN" -P echo -T /usr/bin/codesign
 security add-trusted-cert -r trustRoot -p codeSign -k "$KEYCHAIN" "$TMP/cert.pem"
 
+# Let codesign use the key without a password prompt on every build.
+# (Asks for your Mac login password once, here in the terminal.)
+echo "Allowing codesign to use the key without prompting (enter your Mac login password):"
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -l "$NAME" "$KEYCHAIN" >/dev/null ||
+    echo "Skipped. If macOS asks during builds, click \"Always Allow\"."
+
 echo "Created \"$NAME\". Now run ./scripts/install.sh and grant permissions one last time."
