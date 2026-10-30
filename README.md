@@ -1,0 +1,78 @@
+# Echo
+
+Push-to-talk dictation for macOS, in the spirit of Wispr Flow: hold a key, speak, let go, and clean text appears wherever your cursor is.
+
+**Speak. It writes.** Bengali (বাংলা) and English, on-device by default.
+
+## Brand: Aurora
+
+| | |
+|---|---|
+| Icon | `Assets/AppIcon-1024.png`, drawn in code by `scripts/make-icon.swift`: a waveform that trails off into its echo |
+| Palette | Ink `#0B0A14` · Violet `#A78BFA` → Magenta `#E879F9` → Coral `#FB7185` (`UI/Brand.swift`) |
+| Menu bar | Custom bar glyph: monochrome when idle, lit in aurora colors while listening |
+| HUD | Frosted ink pill with a gradient edge glow; a scrolling waveform while listening, pulsing dots while writing |
+
+Previews are in `Assets/previews/`.
+
+## Bengali
+
+The default dictation language is Bengali. Apple's on-device `SpeechTranscriber` supports `bn_IN`, plus `mul_IN` for Bengali–English code-mixing (experimental). With the cloud engine, Echo sends `language=bn` so Whisper doesn't mistake short clips for Hindi. The Claude cleanup prompt never translates, and it ends Bengali sentences with "।".
+
+## Run it
+
+```bash
+./scripts/install.sh            # build, install to /Applications, launch
+```
+
+On launch, a setup window walks you through Microphone and Accessibility permission and the 🌐 key setting, and it has a live "try it" area. The hotkey starts working as soon as you grant Accessibility; you don't need to relaunch. Reopen the window any time from the menu bar (**Setup & Permissions…**) or by opening Echo again from Spotlight.
+
+Builds are ad-hoc signed, so after each reinstall macOS keeps a stale Accessibility entry. Remove Echo with **−** and add it again, or sign with a stable identity: `SIGN_IDENTITY="Apple Development: …" ./scripts/install.sh`.
+
+Debug log:
+
+```bash
+/usr/bin/log stream --predicate 'subsystem == "app.echo.Echo"'
+```
+
+## Features
+
+- **Hold to talk, release to paste** with any shortcut: a lone modifier (Fn, Right ⌥) or any combination (⌃⌥Space, F5). Record it in Settings → General.
+- **Fast:** the on-device engine transcribes while you speak (text is ready ~150 ms after release), shows live text in the HUD, and keeps the model loaded.
+- **Accurate:** Gemini as a speech engine writes বাংলা directly; the Whisper API is also available. Claude or Gemini handles cleanup and বাংলা spelling.
+- **Local Whisper:** OpenAI's Whisper runs on the Neural Engine via [WhisperKit](https://github.com/argmaxinc/WhisperKit). It's offline, writes বাংলা directly, and the model downloads inside the app (Settings → Dictation). You can also point it at a WhisperKit CoreML folder you already have; whisper.cpp `.bin` files aren't compatible.
+- **No text field?** A card shows what you said, with a Copy button (like Wispr Flow).
+- **Menu bar popover:** a talk button, a বাংলা / Banglish / English switch, and recent dictations you can click to copy.
+
+## Architecture
+
+```
+ HotkeyMonitor ──press──▶ AudioRecorder ──WAV 16k mono──▶ TranscriptionEngine ──▶ AnthropicPolisher? ──▶ TextInserter
+  (Fn / R⌥ / R⌘)          (AVAudioEngine)                  ├ AppleSpeechEngine (on-device)      (optional LLM cleanup)   (paste + restore clipboard)
+                               │ level                      └ OpenAICompatibleEngine (cloud)
+                               ▼
+                           HUD (floating pill, waveform)        AppState orchestrates · Keychain holds API keys
+```
+
+| Layer | Choice | Why |
+|---|---|---|
+| App shell | Native Swift + SwiftUI `MenuBarExtra`, AppKit where needed | Starts instantly, ~30 MB RAM, full access to macOS APIs. Electron would add latency and memory for no benefit. |
+| Build | SwiftPM + `scripts/build-app.sh` | Works with only the Command Line Tools installed. Move to an Xcode project once Xcode is installed (needed for notarization and Sparkle updates). |
+| Hotkey | `NSEvent` flagsChanged monitors | Modifier-only push-to-talk, like Wispr's Fn key. |
+| Audio | `AVAudioEngine` → 16 kHz mono WAV | Every STT engine accepts this format. |
+| Local STT | Apple `SpeechAnalyzer` (default) | Free, private, offline, and runs on the M4 Neural Engine. |
+| Cloud STT | Any OpenAI-compatible `/audio/transcriptions` | Groq `whisper-large-v3-turbo` (default: fast and cheap), OpenAI `gpt-4o-transcribe`, or self-hosted. |
+| AI cleanup | Claude (`claude-haiku-5-5`), optional | Removes filler words, fixes punctuation and handles self-corrections. This cleanup is what makes Flow feel like Flow. |
+| Insertion | Pasteboard + synthesized ⌘V, then the clipboard is restored | Works in nearly every app. |
+| Secrets | macOS Keychain | Keys are never stored in plain prefs. |
+
+You can add a new engine by conforming to `TranscriptionEngine` (one method).
+
+## Roadmap
+
+1. **Skeleton** ✅: hotkey → record → transcribe → paste, settings, HUD
+2. **Speed**: stream audio into the engine while you're still talking, so text lands about 200 ms after release; pre-warm the model
+3. **WhisperKit engine**: local Whisper large-v3-turbo on CoreML (the M4 with 16 GB handles it easily); better accuracy and accents than Apple's model
+4. **Flow features**: hands-free toggle (double-tap), personal dictionary, snippets, per-app tone (Slack casual, Mail formal) using the frontmost app's bundle ID, history window
+5. **Proper Mac app**: Xcode project, launch at login, onboarding and permissions flow, signing, notarization, Sparkle auto-update
+6. **Branding** ✅ name, icon, menu bar glyph, HUD. Still to do: start/stop sounds, onboarding screens, landing page

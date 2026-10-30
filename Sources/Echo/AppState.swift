@@ -1,0 +1,452 @@
+import AppKit
+import AVFoundation
+import ServiceManagement
+import SwiftUI
+
+/// Orchestrates the dictation pipeline:
+/// hotkey down → record + stream into the engine → hotkey up → finish → (optional) AI pass →
+/// paste into the focused text field, or show a card with the text when there isn't one.
+@MainActor
+final class AppState: ObservableObject {
+    static let shared = AppState()
+
+    enum Phase: Equatable {
+        case idle, listening, transcribing
+        case notice(String) // transient success/info message in the HUD
+        case error(String)
+    }
+
+    @Published var phase: Phase = .idle
+    @Published var level: Float = 0
+    /// Rolling history of recent levels so the HUD waveform scrolls like a live voice.
+    @Published var levels: [Float] = Array(repeating: 0, count: AppState.waveformBars)
+    /// What the streaming engine has heard so far, shown live in the HUD.
+    @Published var liveText = ""
+    @Published var history: [String] = UserDefaults.standard.stringArray(forKey: "history") ?? [] {
+        didSet { UserDefaults.standard.set(history, forKey: "history") }
+    }
+    var lastTranscript: String { history.first ?? "" }
+    /// The history entry just copied from the menu bar, for a brief "Copied" tick.
+    @Published var justCopied: String?
+
+    // Live permission / readiness status, polled so the UI updates the moment the user grants access.
+    @Published private(set) var micGranted = Permissions.microphoneGranted
+    @Published private(set) var accessibilityGranted = Permissions.accessibilityGranted
+    @Published private(set) var hotkeyActive = false
+    @Published private(set) var globeKeyAction = Permissions.globeKeyAction
+    var isReady: Bool { micGranted && accessibilityGranted && hotkeyActive }
+
+    @Published var hotkey: Hotkey = AppState.loadHotkey() {
+        didSet {
+            UserDefaults.standard.set(try? JSONEncoder().encode(hotkey), forKey: "hotkey.v2")
+            hotkeyMonitor.setHotkey(hotkey)
+        }
+    }
+    @Published private(set) var isRecordingHotkey = false
+
+    @Published var launchAtLogin = SMAppService.mainApp.status == .enabled {
+        didSet {
+            do {
+                if launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            } catch {
+                Log.app.error("Launch at login: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    static let waveformBars = 18
+    static let historyLimit = 20
+
+    // @AppStorage inside an ObservableObject doesn't publish by itself, hence the willSets.
+    @AppStorage("language") var language: DictationLanguage = .banglaScript {
+        willSet { objectWillChange.send() }
+        didSet { prewarm() }
+    }
+    @AppStorage("engine") var engine: EngineKind = .apple {
+        willSet { objectWillChange.send() }
+        didSet { prewarm() }
+    }
+    @AppStorage("polishEnabled") var polishEnabled = false { willSet { objectWillChange.send() } }
+    @AppStorage("soundsEnabled") var soundsEnabled = true { willSet { objectWillChange.send() } }
+    @AppStorage("cloudBaseURL") var cloudBaseURL = "https://api.groq.com/openai/v1"
+    @AppStorage("cloudModel") var cloudModel = "whisper-large-v3-turbo"
+    @AppStorage("polishModel") var polishModel = "claude-haiku-5-5" { willSet { objectWillChange.send() } }
+    @AppStorage("geminiModel") var geminiModel = "gemini-3.8-flash" { willSet { objectWillChange.send() } }
+
+    private let recorder = AudioRecorder()
+    private let hotkeyMonitor = HotkeyMonitor()
+    private let hud = HUDController()
+    private let card = TranscriptCardController()
+    private var session: DictationSession?
+    private var sessionEngine: EngineKind = .apple
+    private var recordingStartedAt: Date?
+    private var statusTimer: Timer?
+
+    /// Presses shorter than this are treated as accidental and discarded.
+    private let minimumHold: TimeInterval = 0.25
+
+    func start() {
+        polishModel = AIModels.normalizedClaude(polishModel)
+        geminiModel = AIModels.normalizedGemini(geminiModel)
+        recorder.onLevel = { [weak self] level in
+            guard let self else { return }
+            self.level = level
+            self.levels.removeFirst()
+            self.levels.append(level)
+        }
+        hotkeyMonitor.onPress = { [weak self] in self?.beginDictation() }
+        hotkeyMonitor.onRelease = { [weak self] in self?.endDictation() }
+        hotkeyMonitor.onActiveChange = { [weak self] active in self?.hotkeyActive = active }
+        hotkeyMonitor.start(hotkey: hotkey)
+
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshStatus() }
+        }
+        prewarm()
+        _ = APIKeys.shared // checks the saved Claude key once at launch
+        Log.app.notice("Echo started. mic=\(self.micGranted) ax=\(self.accessibilityGranted)")
+    }
+
+    private func refreshStatus() {
+        let mic = Permissions.microphoneGranted, ax = Permissions.accessibilityGranted
+        if mic != micGranted { micGranted = mic }
+        if ax != accessibilityGranted {
+            accessibilityGranted = ax
+            Log.app.notice("Accessibility changed: \(ax)")
+            if ax && !hotkeyActive { hotkeyMonitor.start(hotkey: hotkey) }
+        }
+        let globe = Permissions.globeKeyAction
+        if globe != globeKeyAction { globeKeyAction = globe }
+    }
+
+    /// Loads the on-device model ahead of time so the first dictation is as fast as the rest.
+    private func prewarm() {
+        if effectiveEngine == .whisperLocal { LocalWhisper.shared.load() }
+        guard effectiveEngine == .apple else { return }
+        let locale = language.locale
+        Task.detached(priority: .utility) { await AppleSpeechEngine.prewarm(locale: locale) }
+    }
+
+    // MARK: Hotkey
+
+    func recordHotkey() {
+        isRecordingHotkey = true
+        hotkeyMonitor.record { [weak self] recorded in
+            guard let self else { return }
+            self.isRecordingHotkey = false
+            if let recorded { self.hotkey = recorded }
+        }
+    }
+
+    func cancelHotkeyRecording() {
+        hotkeyMonitor.cancelRecording()
+    }
+
+    private static func loadHotkey() -> Hotkey {
+        if let data = UserDefaults.standard.data(forKey: "hotkey.v2"),
+           let hotkey = try? JSONDecoder().decode(Hotkey.self, from: data) {
+            return hotkey
+        }
+        // Migrate the earlier preset picker.
+        switch UserDefaults.standard.string(forKey: "hotkey") {
+        case "rightOption": return .rightOption
+        case "rightCommand": return .rightCommand
+        default: return .fn
+        }
+    }
+
+    // MARK: Dictation
+
+    /// Click-to-talk from the menu bar: works even without the hotkey.
+    func toggleDictation() {
+        if phase == .listening {
+            endDictation(force: true)
+        } else {
+            beginDictation()
+        }
+    }
+
+    /// Banglish is what Apple's on-device Bengali model writes natively; Whisper (local or API)
+    /// would return Bengali script, so Banglish always uses the on-device engine there.
+    var effectiveEngine: EngineKind {
+        language == .banglish && (engine == .cloud || engine == .whisperLocal) ? .apple : engine
+    }
+
+    private func beginDictation() {
+        guard phase != .listening, phase != .transcribing else { return }
+        guard micGranted else {
+            Permissions.requestMicrophone()
+            fail("Allow microphone access for Echo")
+            return
+        }
+        card.hide()
+        let session: DictationSession
+        do {
+            sessionEngine = effectiveEngine
+            session = try makeEngine(sessionEngine).makeSession()
+        } catch {
+            fail(error.localizedDescription)
+            return
+        }
+        liveText = ""
+        session.onPartial = { [weak self] text in
+            guard let self, self.phase == .listening || self.phase == .transcribing else { return }
+            // The on-device model hears Banglish; preview it in the script the user will get.
+            self.liveText = self.language == .banglaScript ? BanglishConverter.convert(text) : text
+        }
+        recorder.onBuffer = { buffer in session.feed(buffer) }
+        do {
+            try recorder.start()
+        } catch {
+            recorder.onBuffer = nil
+            session.cancel()
+            fail("Mic error: \(error.localizedDescription)")
+            return
+        }
+        self.session = session
+        recordingStartedAt = Date()
+        phase = .listening
+        play("Tink")
+        hud.show(state: self)
+    }
+
+    private func endDictation(force: Bool = false) {
+        guard phase == .listening, let session else { return }
+        let url = recorder.stop()
+        recorder.onBuffer = nil
+        self.session = nil
+        level = 0
+        levels = Array(repeating: 0, count: Self.waveformBars)
+
+        if !force, let started = recordingStartedAt, Date().timeIntervalSince(started) < minimumHold {
+            session.cancel()
+            try? FileManager.default.removeItem(at: url)
+            phase = .idle
+            hud.hide()
+            return
+        }
+
+        play("Pop")
+        phase = .transcribing
+        Task { await process(session, recording: url) }
+    }
+
+    private func process(_ session: DictationSession, recording url: URL) async {
+        defer { try? FileManager.default.removeItem(at: url) }
+        let started = Date()
+        do {
+            var text = try await session.finish(recording: url).trimmingCharacters(in: .whitespacesAndNewlines)
+            let transcribed = Date()
+            text = await postProcess(text)
+            Log.app.notice("""
+                Transcribed \(text.count) chars: engine \(Int(transcribed.timeIntervalSince(started) * 1000))ms, \
+                total \(Int(Date().timeIntervalSince(started) * 1000))ms
+                """)
+
+            guard !text.isEmpty else {
+                notify("Didn't catch that")
+                return
+            }
+            history.insert(text, at: 0)
+            if history.count > Self.historyLimit { history.removeLast(history.count - Self.historyLimit) }
+            deliver(text)
+            if let failure = aiFailure {
+                aiFailure = nil
+                notify(failure)
+            }
+        } catch {
+            Log.app.error("Dictation failed: \(error.localizedDescription, privacy: .public)")
+            fail(error.localizedDescription)
+        }
+    }
+
+    /// Cleanup and/or Banglish → বাংলা. Falls back to the offline converter if the AI call fails,
+    /// so a network hiccup never loses the dictation.
+    private func postProcess(_ text: String) async -> String {
+        guard !text.isEmpty, sessionEngine != .gemini else { return text } // Gemini did it all in one pass
+        let needsScript = language == .banglaScript && !BanglishConverter.containsBengaliScript(text)
+        guard polishEnabled || needsScript else { return text }
+
+        if let processor = makeProcessor() {
+            do {
+                return try await processor.process(text, cleanup: polishEnabled, toBengaliScript: needsScript)
+            } catch {
+                Log.app.error("AI pass failed: \(error.localizedDescription, privacy: .public)")
+                if case EchoError.http(let status, let body) = error {
+                    struct APIError: Decodable { struct Detail: Decodable { let message: String }; let error: Detail }
+                    let reason = (try? JSONDecoder().decode(APIError.self, from: Data(body.utf8)))?.error.message
+                    aiFailure = status == 401
+                        ? "Claude key rejected. See Settings → AI Cleanup"
+                        : "Claude: \(reason ?? "error \(status)")"
+                } else {
+                    aiFailure = "Couldn't reach Claude (offline spelling used)"
+                }
+            }
+        }
+        let converted = needsScript ? BanglishConverter.convert(text) : text
+        return polishEnabled ? OfflineCleanup.clean(converted) : converted
+    }
+
+    /// Set when the AI pass failed; shown after the (offline-processed) text is delivered.
+    private var aiFailure: String?
+
+    /// Cached so views don't hit the Keychain on every redraw.
+    @Published private(set) var hasAIKey = Keychain.get(.anthropic) != nil
+
+    /// Result of checking the saved Claude key (set by `APIKeys`), shown in the popover when
+    /// something's wrong.
+    @Published var claudeKeyCheck: KeyCheck = .none
+
+    func refreshKeys() {
+        hasAIKey = Keychain.get(.anthropic) != nil
+    }
+
+    private func deliver(_ text: String) {
+        phase = .idle
+        hud.hide()
+        guard accessibilityGranted else {
+            // Can't synthesize ⌘V without Accessibility; show the text to copy instead.
+            card.show(text)
+            return
+        }
+        switch FocusInspector.focusedElementAcceptsText() {
+        case true?:
+            TextInserter.insert(text)
+        case false?:
+            card.show(text)
+        case nil:
+            // Unknown app internals: paste, and keep the text visible in case it didn't land.
+            TextInserter.insert(text)
+            card.show(text)
+        }
+    }
+
+    private func makeEngine(_ kind: EngineKind) throws -> TranscriptionEngine {
+        switch kind {
+        case .apple:
+            return AppleSpeechEngine(locale: language.locale)
+        case .whisperLocal:
+            guard LocalWhisper.shared.isDownloaded else { throw EchoError.modelNotDownloaded }
+            return LocalWhisperEngine(language: language.whisperCode)
+        case .gemini:
+            guard let key = Keychain.get(.gemini) else { throw EchoError.missingAPIKey("Gemini") }
+            return GeminiEngine(apiKey: key, model: geminiModel, language: language, cleanup: polishEnabled)
+        case .cloud:
+            guard let key = Keychain.get(.cloudSTT) else { throw EchoError.missingAPIKey("speech-to-text") }
+            return OpenAICompatibleEngine(baseURL: cloudBaseURL, model: cloudModel, apiKey: key,
+                                          language: language.whisperCode)
+        }
+    }
+
+    /// AI cleanup runs on Claude.
+    private func makeProcessor() -> TextProcessor? {
+        Keychain.get(.anthropic).map { AnthropicPolisher(apiKey: $0, model: polishModel) }
+    }
+
+    // MARK: Helpers
+
+    func copyToClipboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        justCopied = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            if self?.justCopied == text { self?.justCopied = nil }
+        }
+    }
+
+    private func play(_ sound: String) {
+        guard soundsEnabled else { return }
+        NSSound(named: NSSound.Name(sound))?.play()
+    }
+
+    private func notify(_ message: String) {
+        showTransient(.notice(message))
+    }
+
+    private func fail(_ message: String) {
+        play("Basso")
+        showTransient(.error(message))
+    }
+
+    private func showTransient(_ transient: Phase) {
+        phase = transient
+        hud.show(state: self)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.phase == transient else { return }
+            self.phase = .idle
+            self.hud.hide()
+        }
+    }
+}
+
+enum EngineKind: String, CaseIterable, Identifiable {
+    case apple, whisperLocal, gemini, cloud
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .apple: "On-device · fastest, free, private"
+        case .whisperLocal: "Local Whisper · offline, best for English"
+        case .gemini: "Gemini · most accurate বাংলা"
+        case .cloud: "Whisper API (OpenAI-compatible)"
+        }
+    }
+}
+
+enum DictationLanguage: String, CaseIterable, Identifiable {
+    // Raw values are persisted; "bengali" was the earlier single Bengali option.
+    case banglaScript = "bengali", banglish, english, system
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .banglaScript: "Auto: বাংলা + English"
+        case .banglish: "Auto: Banglish + English"
+        case .english: "English only"
+        case .system: "System language"
+        }
+    }
+
+    var shortLabel: String {
+        switch self {
+        case .banglaScript: "বাংলা + EN"
+        case .banglish: "Banglish"
+        case .english: "English"
+        case .system: "System"
+        }
+    }
+
+    /// Locale for Apple's on-device SpeechTranscriber. Its bn_IN model writes romanized Bengali.
+    var locale: Locale {
+        switch self {
+        case .banglaScript, .banglish: Locale(identifier: "bn_IN")
+        case .english: Locale(identifier: "en_US")
+        case .system: .current
+        }
+    }
+
+    /// ISO-639-1 hint for Whisper-style APIs; nil lets the model auto-detect.
+    var whisperCode: String? {
+        switch self {
+        case .banglaScript, .banglish: "bn"
+        case .english: "en"
+        case .system: nil
+        }
+    }
+}
+
+enum EchoError: LocalizedError {
+    case missingAPIKey(String)
+    case http(Int, String)
+    case unsupportedLanguage(String)
+    case modelNotDownloaded
+
+    var errorDescription: String? {
+        switch self {
+        case .missingAPIKey(let what): "Add a \(what) API key in Settings"
+        case .http(let code, let body): "API error \(code): \(body.prefix(120))"
+        case .modelNotDownloaded: "Download the Whisper model in Settings → Dictation"
+        case .unsupportedLanguage(let id): "On-device engine doesn't support \(id). Try a cloud engine."
+        }
+    }
+}
