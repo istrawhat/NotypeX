@@ -11,6 +11,7 @@ enum SecretStore {
         case cloudSTT = "cloud-stt"
         case anthropic = "anthropic"
         case gemini = "gemini"
+        case elevenlabs = "elevenlabs"
     }
 
     private static let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

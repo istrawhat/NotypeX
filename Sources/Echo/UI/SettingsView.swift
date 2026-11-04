@@ -49,6 +49,10 @@ struct SettingsPage: View {
                 switch state.engine {
                 case .apple:
                     EmptyView()
+                case .elevenlabs:
+                    SettingRow(title: "ElevenLabs API key", detail: "elevenlabs.io → Developers → API Keys") {
+                        SecureField("", text: $keys.elevenlabs).textFieldStyle(.roundedBorder).frame(width: 280)
+                    }
                 case .whisperLocal:
                     WhisperModelSection(whisper: LocalWhisper.shared)
                 case .gemini:
@@ -141,7 +145,8 @@ struct SettingsPage: View {
 
     private var engineNote: String {
         switch state.engine {
-        case .apple: "Transcribes while you talk, so text is ready the moment you let go. Works offline."
+        case .apple: "Transcribes while you talk, so text is ready the moment you let go. Works offline. Its Bengali is weak: it only writes Banglish, which Claude then has to guess from."
+        case .elevenlabs: "Sends your audio to ElevenLabs after you let go and writes বাংলা directly. The most accurate for Bengali in published benchmarks; about 1–2 seconds. Live words still come from On-device. Paid per minute of audio."
         case .whisperLocal: state.language == .english
             ? "Runs OpenAI's Whisper on your Mac's Neural Engine: offline and private. It starts after you let go, so it's slower than On-device."
             : "Not recommended for বাংলা: in tests on this Mac, Whisper's Bengali was garbled and took 7–40 s per sentence. Banglish always uses On-device."
@@ -342,6 +347,9 @@ final class APIKeys: ObservableObject {
     @Published var gemini = SecretStore.get(.gemini) ?? "" {
         didSet { scheduleCommit() }
     }
+    @Published var elevenlabs = SecretStore.get(.elevenlabs) ?? "" {
+        didSet { scheduleCommit() }
+    }
     @Published var workspaceID = UserDefaults.standard.string(forKey: "anthropicWorkspaceID") ?? "" {
         didSet { scheduleCommit() }
     }
@@ -371,6 +379,7 @@ final class APIKeys: ObservableObject {
     private func commit() async {
         SecretStore.set(cloudSTT, for: .cloudSTT)
         SecretStore.set(gemini, for: .gemini)
+        SecretStore.set(elevenlabs, for: .elevenlabs)
 
         let key = SecretStore.clean(anthropic)
         let workspace = workspaceID.trimmingCharacters(in: .whitespacesAndNewlines)

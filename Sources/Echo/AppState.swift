@@ -200,7 +200,7 @@ final class AppState: ObservableObject {
     /// Banglish is what Apple's on-device Bengali model writes natively; Whisper (local or API)
     /// would return Bengali script, so Banglish always uses the on-device engine there.
     var effectiveEngine: EngineKind {
-        language == .banglish && (engine == .cloud || engine == .whisperLocal) ? .apple : engine
+        language == .banglish && [.cloud, .whisperLocal, .elevenlabs].contains(engine) ? .apple : engine
     }
 
     private func beginDictation() {
@@ -214,7 +214,10 @@ final class AppState: ObservableObject {
         let session: DictationSession
         do {
             sessionEngine = effectiveEngine
-            session = try makeEngine(sessionEngine).makeSession()
+            let engineSession = try makeEngine(sessionEngine).makeSession()
+            // Cloud engines get live words in the pill from the on-device engine while they work.
+            session = sessionEngine == .apple ? engineSession
+                : PreviewedSession(final: engineSession, preview: AppleSpeechEngine(locale: language.locale).makeSession())
         } catch {
             fail(error.localizedDescription)
             return
@@ -299,12 +302,17 @@ final class AppState: ObservableObject {
     /// so a network hiccup never loses the dictation.
     private func postProcess(_ text: String) async -> String {
         guard !text.isEmpty, sessionEngine != .gemini else { return text } // Gemini did it all in one pass
-        let needsScript = language == .banglaScript && !BanglishConverter.containsBengaliScript(text)
-        guard polishEnabled || needsScript else { return text }
+        let writesBengali = BanglishConverter.containsBengaliScript(text)
+        let needsScript = language == .banglaScript && !writesBengali
+        // Engines that hear Bengali directly may spell English words in Bengali letters.
+        let englishToLatin = language == .banglaScript && writesBengali && sessionEngine != .apple
+        let processor = makeProcessor()
+        guard polishEnabled || needsScript || (englishToLatin && processor != nil) else { return text }
 
-        if let processor = makeProcessor() {
+        if let processor {
             do {
-                return try await processor.process(text, cleanup: polishEnabled, toBengaliScript: needsScript)
+                return try await processor.process(text, cleanup: polishEnabled, toBengaliScript: needsScript,
+                                                   englishToLatin: englishToLatin)
             } catch {
                 Log.app.error("AI pass failed: \(error.localizedDescription, privacy: .public)")
                 if case EchoError.http(let status, let body) = error {
@@ -366,6 +374,9 @@ final class AppState: ObservableObject {
         switch kind {
         case .apple:
             return AppleSpeechEngine(locale: language.locale)
+        case .elevenlabs:
+            guard let key = SecretStore.get(.elevenlabs) else { throw EchoError.missingAPIKey("ElevenLabs") }
+            return ElevenLabsEngine(apiKey: key, language: language.whisperCode)
         case .whisperLocal:
             guard LocalWhisper.shared.isDownloaded else { throw EchoError.modelNotDownloaded }
             return LocalWhisperEngine(language: language.whisperCode)
@@ -449,12 +460,13 @@ struct DictationStats: Codable, Equatable {
 }
 
 enum EngineKind: String, CaseIterable, Identifiable {
-    case apple, whisperLocal, gemini, cloud
+    case apple, elevenlabs, gemini, whisperLocal, cloud
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .apple: "On-device · fastest, free, private"
+        case .elevenlabs: "ElevenLabs Scribe · best বাংলা accuracy"
         case .whisperLocal: "Local Whisper · offline, best for English"
         case .gemini: "Gemini · most accurate বাংলা"
         case .cloud: "Whisper API (OpenAI-compatible)"
