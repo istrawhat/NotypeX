@@ -4,14 +4,19 @@ Push-to-talk dictation for macOS, in the spirit of Wispr Flow: hold a key, speak
 
 **Speak. It writes.** Bengali (বাংলা) and English, on-device by default.
 
-## Brand: Aurora
+## Download
+
+Get the latest `Echo-x.y.z.dmg` (or `.zip`) from the [Releases](../../releases) page. It needs a Mac with Apple silicon and macOS 26 or later.
+
+The build isn't notarized yet, so the first time you open it, right-click **Echo.app** → **Open**, or allow it in System Settings → Privacy & Security.
+
+## Brand
 
 | | |
 |---|---|
 | Icon | `Assets/AppIcon-1024.png`, drawn in code by `scripts/make-icon.swift`: a waveform that trails off into its echo |
-| Palette | Ink `#0B0A14` · Violet `#A78BFA` → Magenta `#E879F9` → Coral `#FB7185` (`UI/Brand.swift`) |
-| Menu bar | Custom bar glyph: monochrome when idle, lit in aurora colors while listening |
-| HUD | Frosted ink pill with a gradient edge glow; a scrolling waveform while listening, pulsing dots while writing |
+| Palette | Cream `#FFFFEB` · Ink `#1A1A1A` · Lavender `#F0D7FF` · Teal `#034F46` (ready) · Coral `#FF6C4C` (recording), defined in `UI/Brand.swift` |
+| HUD | Black dictation pill with a live waveform while listening |
 
 Previews are in `Assets/previews/`.
 
