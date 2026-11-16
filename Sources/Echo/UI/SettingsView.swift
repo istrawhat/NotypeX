@@ -68,6 +68,8 @@ struct SettingsPage: View {
                 switch state.engine {
                 case .apple:
                     EmptyView()
+                case .parakeet:
+                    ParakeetSection(parakeet: Parakeet.shared, englishOnly: state.language != .english)
                 case .elevenlabs:
                     SettingRow(title: "ElevenLabs API key", detail: "elevenlabs.io → Developers → API Keys") {
                         SecureField("", text: $keys.elevenlabs).textFieldStyle(.roundedBorder).frame(width: 280)
@@ -172,6 +174,7 @@ struct SettingsPage: View {
     private var engineNote: String {
         switch state.engine {
         case .apple: "Transcribes while you talk, so text is ready the moment you let go. Works offline. Its Bengali is weak: it only writes Banglish, which Claude then has to guess from."
+        case .parakeet: "NVIDIA's Parakeet Unified English, on your Mac's Neural Engine: offline and private, about 50 ms after you let go. English only; live words still come from On-device. Licensed by NVIDIA Corporation under the NVIDIA Open Model License."
         case .elevenlabs: "Sends your audio to ElevenLabs after you let go and writes বাংলা directly. The most accurate for Bengali in published benchmarks; about 1–2 seconds. Live words still come from On-device. Paid per minute of audio."
         case .whisperLocal: state.language == .english
             ? "Runs OpenAI's Whisper on your Mac's Neural Engine: offline and private. It starts after you let go, so it's slower than On-device."
@@ -286,6 +289,46 @@ private struct ShortcutRecorder: View {
             Text("Turn on Accessibility for Echo (Setup) to use or record a shortcut.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Brand.muted)
+        }
+    }
+}
+
+/// Download and status for the Parakeet engine.
+private struct ParakeetSection: View {
+    @ObservedObject var parakeet: Parakeet
+    let englishOnly: Bool
+
+    var body: some View {
+        if englishOnly {
+            Text("Parakeet only understands English. Set Language to English only to use it; other languages keep using On-device.")
+                .font(.system(size: 11.5))
+                .foregroundStyle(Brand.coral)
+        }
+        SettingRow(title: "Model", detail: "Parakeet Unified English 0.6B, about 0.7 GB") {
+            HStack(spacing: 8) {
+                switch parakeet.status {
+                case .notDownloaded:
+                    Text("Not downloaded").foregroundStyle(Brand.muted)
+                    Button("Download") { parakeet.prepare() }.buttonStyle(LavenderButtonStyle())
+                case .downloading(let fraction):
+                    ProgressView(value: fraction).frame(width: 140)
+                    Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(Brand.muted)
+                case .downloaded:
+                    Text("Downloaded").foregroundStyle(Brand.muted)
+                    Button("Load Now") { parakeet.prepare() }.buttonStyle(OutlineButtonStyle())
+                case .loading:
+                    ProgressView().controlSize(.small)
+                    Text("Preparing for your Mac…").foregroundStyle(Brand.muted)
+                case .ready:
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.teal)
+                    Text("Ready").foregroundStyle(Brand.ink)
+                    Button("Delete") { parakeet.deleteModel() }.buttonStyle(OutlineButtonStyle())
+                case .failed(let message):
+                    Text(message).foregroundStyle(Brand.coral).lineLimit(2)
+                    Button("Retry") { parakeet.prepare() }.buttonStyle(OutlineButtonStyle())
+                }
+            }
+            .font(.system(size: 12))
         }
     }
 }

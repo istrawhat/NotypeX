@@ -15,6 +15,7 @@ ZIP="dist/Echo-$VERSION.zip"
 rm -rf "$STAGE"
 mkdir -p "$STAGE" dist
 cp -R build/Echo.app "$STAGE/"
+cp THIRD_PARTY_NOTICES.md "$STAGE/Third-Party Notices.txt"
 ln -s /Applications "$STAGE/Applications"
 
 cat > "$STAGE/Read Me First.txt" <<EOF

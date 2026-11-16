@@ -157,6 +157,7 @@ final class AppState: ObservableObject {
     /// Loads the on-device model ahead of time so the first dictation is as fast as the rest.
     private func prewarm() {
         if effectiveEngine == .whisperLocal { LocalWhisper.shared.load() }
+        if effectiveEngine == .parakeet, Parakeet.shared.isDownloaded { Parakeet.shared.prepare() }
         guard effectiveEngine == .apple else { return }
         let locale = language.locale
         Task.detached(priority: .utility) { await AppleSpeechEngine.prewarm(locale: locale) }
@@ -260,7 +261,8 @@ final class AppState: ObservableObject {
     /// Banglish is what Apple's on-device Bengali model writes natively; Whisper (local or API)
     /// would return Bengali script, so Banglish always uses the on-device engine there.
     var effectiveEngine: EngineKind {
-        language == .banglish && [.cloud, .whisperLocal, .elevenlabs].contains(engine) ? .apple : engine
+        if engine == .parakeet && language != .english { return .apple } // Parakeet is English only
+        return language == .banglish && [.cloud, .whisperLocal, .elevenlabs].contains(engine) ? .apple : engine
     }
 
     private func beginDictation() {
@@ -452,6 +454,9 @@ final class AppState: ObservableObject {
         switch kind {
         case .apple:
             return AppleSpeechEngine(locale: language.locale, contextualStrings: Vocabulary.shared.termList)
+        case .parakeet:
+            guard Parakeet.shared.isDownloaded else { throw EchoError.parakeetNotDownloaded }
+            return ParakeetEngine()
         case .elevenlabs:
             guard let key = SecretStore.get(.elevenlabs) else { throw EchoError.missingAPIKey("ElevenLabs") }
             return ElevenLabsEngine(apiKey: key, language: language.whisperCode, keyterms: Vocabulary.shared.termList)
@@ -544,12 +549,13 @@ struct DictationStats: Codable, Equatable {
 }
 
 enum EngineKind: String, CaseIterable, Identifiable {
-    case apple, elevenlabs, gemini, whisperLocal, cloud
+    case apple, parakeet, elevenlabs, gemini, whisperLocal, cloud
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .apple: "On-device · fastest, free, private"
+        case .parakeet: "Parakeet (NVIDIA) · English, offline"
         case .elevenlabs: "ElevenLabs Scribe · best বাংলা accuracy"
         case .whisperLocal: "Local Whisper · offline, best for English"
         case .gemini: "Gemini · most accurate বাংলা"
@@ -605,12 +611,14 @@ enum EchoError: LocalizedError {
     case http(Int, String)
     case unsupportedLanguage(String)
     case modelNotDownloaded
+    case parakeetNotDownloaded
 
     var errorDescription: String? {
         switch self {
         case .missingAPIKey(let what): "Add a \(what) API key in Settings"
         case .http(let code, let body): "API error \(code): \(body.prefix(120))"
-        case .modelNotDownloaded: "Download the Whisper model in Settings → Dictation"
+        case .modelNotDownloaded: "Download the Whisper model in Settings → Speech recognition"
+        case .parakeetNotDownloaded: "Download the Parakeet model in Settings → Speech recognition"
         case .unsupportedLanguage(let id): "On-device engine doesn't support \(id). Try a cloud engine."
         }
     }
@@ -620,6 +628,7 @@ extension EngineKind {
     var shortName: String {
         switch self {
         case .apple: "On-device"
+        case .parakeet: "Parakeet"
         case .elevenlabs: "ElevenLabs Scribe"
         case .gemini: "Gemini"
         case .whisperLocal: "Local Whisper"
