@@ -24,8 +24,27 @@ struct SettingsPage: View {
             PageTitle(title: "Settings", subtitle: "Tune how Echo listens and writes.")
 
             SettingsCard(icon: "keyboard", title: "Shortcut",
-                         subtitle: "Hold it while you speak, let go to paste.") {
+                         subtitle: "Esc cancels a recording at any time.") {
                 ShortcutRecorder()
+                SettingRow(title: "Mode") {
+                    Picker("", selection: $state.shortcutMode) {
+                        ForEach(ShortcutMode.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 300)
+                }
+                if state.shortcutMode == .hold {
+                    SettingRow(title: "Double-tap to lock", detail: "Tap the shortcut twice to keep recording hands-free; press once more to finish") {
+                        Toggle("", isOn: $state.doubleTapLock).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
+                    }
+                }
+                SettingRow(title: "Paste last dictation", detail: "Types your previous dictation again, in any app") {
+                    HStack(spacing: 10) {
+                        Keycap(text: "⌥⇧V")
+                        Toggle("", isOn: $state.pasteLastEnabled).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
+                    }
+                }
             }
 
             SettingsCard(icon: "character.bubble", title: "Language", subtitle: languageNote) {
@@ -115,6 +134,13 @@ struct SettingsPage: View {
                 }
                 SettingRow(title: "Launch Echo at login") {
                     Toggle("", isOn: $state.launchAtLogin).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
+                }
+                SettingRow(title: "Keep history", detail: "Older dictations are deleted automatically") {
+                    Picker("", selection: $state.historyRetention) {
+                        ForEach(HistoryRetention.allCases) { Text($0.label).tag($0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 140)
                 }
                 SettingRow(title: "Start and stop sounds") {
                     Toggle("", isOn: $state.soundsEnabled).toggleStyle(.switch).labelsHidden().tint(Brand.teal)

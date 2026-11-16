@@ -69,9 +69,8 @@ struct AnthropicPolisher: TextProcessor {
         }
     }
 
-    func process(_ text: String, cleanup: Bool, toBengaliScript: Bool, englishToLatin: Bool) async throws -> String {
-        guard let system = Prompts.textPass(cleanup: cleanup, toBengaliScript: toBengaliScript,
-                                            englishToLatin: englishToLatin) else { return text }
+    func process(_ text: String, pass: TextPass) async throws -> String {
+        guard let system = Prompts.textPass(pass) else { return text }
 
         let request = Self.request(apiKey: apiKey, body: [
             "model": model,

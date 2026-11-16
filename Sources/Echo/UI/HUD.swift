@@ -63,6 +63,12 @@ struct HUDView: View {
             switch state.phase {
             case .listening:
                 PulsingDot()
+                if state.handsFree {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .help("Hands-free: press the shortcut to finish, Esc to cancel")
+                }
                 if state.liveText.isEmpty {
                     Waveform(levels: state.levels, color: .white)
                 } else {

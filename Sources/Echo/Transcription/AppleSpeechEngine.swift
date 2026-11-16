@@ -4,8 +4,12 @@ import Speech
 /// Free, private, offline transcription using Apple's SpeechAnalyzer (macOS 26+), on the Neural Engine.
 struct AppleSpeechEngine: TranscriptionEngine {
     let locale: Locale
+    /// Vocabulary terms to favor.
+    var contextualStrings: [String] = []
 
-    func makeSession() -> DictationSession { AppleStreamingSession(locale: locale) }
+    func makeSession() -> DictationSession {
+        AppleStreamingSession(locale: locale, contextualStrings: contextualStrings)
+    }
 
     /// Downloads the language model if needed and loads it into memory, so the first
     /// dictation doesn't pay the startup cost. The model then stays loaded for the app's lifetime.
@@ -51,7 +55,7 @@ final class AppleStreamingSession: DictationSession {
     private var converter: AVAudioConverter?
     private var pipeline: Task<(SpeechAnalyzer, Task<String, Error>), Error>!
 
-    init(locale requested: Locale) {
+    init(locale requested: Locale, contextualStrings: [String] = []) {
         let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
         input = continuation
         pipeline = Task { [weak self] in
@@ -66,6 +70,11 @@ final class AppleStreamingSession: DictationSession {
             self?.setTargetFormat(format)
 
             let analyzer = SpeechAnalyzer(modules: [transcriber], options: Self.options)
+            if !contextualStrings.isEmpty {
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = contextualStrings
+                try? await analyzer.setContext(context)
+            }
             let results = Task<String, Error> { [weak self] in
                 var finalized = ""
                 for try await result in transcriber.results {

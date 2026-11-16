@@ -2,13 +2,14 @@ import AppKit
 import SwiftUI
 
 enum MainPage: String, CaseIterable, Identifiable {
-    case home, history, settings
+    case home, history, personalize, settings
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
     var icon: String {
         switch self {
         case .home: "house"
         case .history: "clock.arrow.circlepath"
+        case .personalize: "wand.and.stars"
         case .settings: "gearshape"
         }
     }
@@ -19,6 +20,8 @@ final class MainNav: ObservableObject {
     static let shared = MainNav()
     @Published var page: MainPage = .home
     @Published var query = ""
+    /// History entry showing its details.
+    @Published var expanded: UUID?
 }
 
 /// Echo's main window: opens at launch and from the Dock icon. Closing it keeps Echo running
@@ -69,6 +72,8 @@ struct MainView: View {
                     ScrollView { HomePage(nav: nav).padding(36) }
                 case .history:
                     HistoryPage(nav: nav).padding(.horizontal, 36).padding(.top, 36)
+                case .personalize:
+                    ScrollView { PersonalizePage().padding(36) }
                 case .settings:
                     ScrollView { SettingsPage().padding(36) }
                 }
@@ -342,15 +347,56 @@ struct HistoryPage: View {
     }
 }
 
-/// One dictation: time, text, copy and delete.
+/// One dictation: time, text, copy and delete; in History it opens to show what was heard.
 private struct EntryRow: View {
     @EnvironmentObject var state: AppState
+    @ObservedObject private var nav = MainNav.shared
     let entry: DictationEntry
     let compact: Bool
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row
+            if !compact && nav.expanded == entry.id { details }
+        }
+        .padding(compact ? 10 : 14)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(compact ? Brand.cream : Brand.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Brand.line))
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Rectangle().fill(Brand.line).frame(height: 1)
+            if let raw = entry.raw {
+                Text("WHAT ECHO HEARD").font(.system(size: 10, weight: .semibold)).tracking(0.8).foregroundStyle(Brand.muted)
+                HStack(alignment: .top) {
+                    Text(raw).font(.system(size: 13)).foregroundStyle(Brand.ink.opacity(0.8)).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Copy raw") { state.copyToClipboard(raw) }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(state.justCopied == raw ? Brand.teal : Brand.muted)
+                }
+            } else {
+                Text("Pasted exactly as heard.").font(.system(size: 12)).foregroundStyle(Brand.muted)
+            }
+            Text(meta).font(.system(size: 11.5)).foregroundStyle(Brand.muted)
+        }
+        .padding(.leading, 72)
+    }
+
+    private var meta: String {
+        var parts = [String]()
+        if let app = entry.app { parts.append("Into \(app)") }
+        if let engine = entry.engine { parts.append(engine) }
+        if entry.seconds > 0 { parts.append(String(format: "%.1f s spoken", entry.seconds)) }
+        parts.append("\(entry.words) words")
+        return parts.joined(separator: " · ")
+    }
+
+    private var row: some View {
         let copied = state.justCopied == entry.text
-        HStack(alignment: .top, spacing: 14) {
+        return HStack(alignment: .top, spacing: 14) {
             Text(entry.date, format: .dateTime.hour().minute())
                 .font(.system(size: 11.5, weight: .medium).monospacedDigit())
                 .foregroundStyle(Brand.muted)
@@ -370,6 +416,13 @@ private struct EntryRow: View {
                 }
                 .help("Copy")
                 if !compact {
+                    Button {
+                        nav.expanded = nav.expanded == entry.id ? nil : entry.id
+                    } label: {
+                        Image(systemName: nav.expanded == entry.id ? "chevron.up" : "info.circle")
+                            .foregroundStyle(Brand.muted)
+                    }
+                    .help("Details")
                     Button { state.deleteEntry(entry) } label: {
                         Image(systemName: "trash").foregroundStyle(Brand.muted)
                     }
@@ -379,8 +432,5 @@ private struct EntryRow: View {
             .buttonStyle(.plain)
             .font(.system(size: 12, weight: .medium))
         }
-        .padding(compact ? 10 : 14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(compact ? Brand.cream : Brand.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Brand.line))
     }
 }

@@ -6,6 +6,8 @@ struct ElevenLabsEngine: TranscriptionEngine {
     let apiKey: String
     /// ISO-639-1 hint ("bn", "en"); nil lets Scribe detect the language.
     let language: String?
+    /// Vocabulary terms Scribe should favor (billed at +20% when sent).
+    var keyterms: [String] = []
 
     func makeSession() -> DictationSession { FileSession(transcribe) }
 
@@ -19,6 +21,11 @@ struct ElevenLabsEngine: TranscriptionEngine {
         field("tag_audio_events", "false")
         field("timestamps_granularity", "none")
         if let language { field("language_code", language) }
+        // Scribe limits: 50 characters and 5 words per term; some brackets aren't allowed.
+        for term in keyterms.prefix(1000) {
+            let cleaned = String(term.filter { !"<>{}[]\\".contains($0) }.prefix(50))
+            if !cleaned.isEmpty, cleaned.split(separator: " ").count <= 5 { field("keyterms", cleaned) }
+        }
         body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n")
         body.append(try Data(contentsOf: audioURL))
         body.append("\r\n--\(boundary)--\r\n")

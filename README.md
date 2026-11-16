@@ -51,6 +51,10 @@ Debug log:
 - **Light and dark mode:** follows the system, or set it in Settings → General → Appearance.
 - **Multi-key shortcuts:** one key, a combo (⌃⌥Space, fn Space) or several modifiers held together (⌃⌥). Pressing another key while holding a modifier shortcut cancels, so ⌥ and ⌘ shortcuts never start a dictation by accident.
 - **Main window:** sidebar with Home (stats: words, speed, time saved), History (search, Today/Yesterday/Earlier, copy, delete) and Settings as cards.
+- **Shortcut modes:** Hold to talk, or Press to start / stop. In Hold mode, double-tap to lock hands-free. Esc cancels a recording. ⌥⇧V pastes the last dictation again.
+- **Vocabulary (Personalize):** names and terms with their "sounds like" mishearings. They're replaced exactly offline, and also sent as hints to every engine (Apple contextual strings, Scribe keyterms, Whisper prompt, Gemini) and to Claude.
+- **App rules (Personalize):** per-app cleanup on/off and style (casual chat, formal, or custom instructions), applied by Claude to the app that was in front.
+- **History details:** each entry keeps what the engine heard before cleanup, the app it went into, the engine and the duration. Retention can be forever, 30, 7 or 1 day.
 - **No text field?** A card shows what you said, with a Copy button (like Wispr Flow).
 - **Menu bar popover:** a talk button, a বাংলা / Banglish / English switch, and recent dictations you can click to copy.
 

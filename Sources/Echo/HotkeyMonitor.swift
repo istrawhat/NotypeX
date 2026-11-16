@@ -102,6 +102,12 @@ final class HotkeyMonitor {
     /// Another key was pressed while holding a modifier hotkey: it was a shortcut (⌥←, ⌘C),
     /// not dictation.
     var onInterrupt: (() -> Void)?
+    /// Esc while a dictation is recording (only reported when `escapeCancels` is on).
+    var onEscape: (() -> Void)?
+    var escapeCancels = false
+    /// ⌥⇧V: paste the last dictation again.
+    var onPasteLast: (() -> Void)?
+    var pasteLastEnabled = true
 
     private(set) var isActive = false {
         didSet { if isActive != oldValue { onActiveChange?(isActive) } }
@@ -198,6 +204,27 @@ final class HotkeyMonitor {
         }
         let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
         if onRecorded != nil { return record(type: type, keyCode: keyCode, event: event) }
+
+        if type == .keyDown, keyCode == 53, escapeCancels,
+           event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+            if isDown, hotkey.modifierOnly { interrupted = true } // ignore the still-held key
+            isDown = false
+            onEscape?()
+            return true
+        }
+        if type == .keyDown, pasteLastEnabled, keyCode == 9,
+           event.flags.intersection(Hotkey.modifierMask).subtracting(.maskSecondaryFn) == [.maskAlternate, .maskShift] {
+            if event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                if isDown, hotkey.modifierOnly {
+                    // ⌥ was also the dictation key: this press was the paste shortcut, not dictation.
+                    isDown = false
+                    interrupted = true
+                    onInterrupt?()
+                }
+                onPasteLast?()
+            }
+            return true
+        }
 
         if hotkey.modifierOnly {
             if type == .keyDown, isDown {

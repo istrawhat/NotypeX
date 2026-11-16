@@ -45,19 +45,22 @@ enum Prompts {
     """
 
     /// System prompt for a text pass, or nil when there's nothing to do.
-    static func textPass(cleanup: Bool, toBengaliScript: Bool, englishToLatin: Bool = false) -> String? {
+    static func textPass(_ pass: TextPass) -> String? {
         var rules = [String]()
-        if toBengaliScript { rules.append(Self.toBengaliScript) }
-        if englishToLatin { rules.append(Self.englishToLatin) }
-        if cleanup { rules.append(Self.cleanup) }
+        if pass.toBengaliScript { rules.append(Self.toBengaliScript) }
+        if pass.englishToLatin { rules.append(Self.englishToLatin) }
+        if pass.cleanup { rules.append(Self.cleanup) }
+        if let style = pass.style { rules.append(style) }
+        if !rules.isEmpty, let vocabulary = pass.vocabulary { rules.append(vocabulary) }
         guard !rules.isEmpty else { return nil }
         return (rules + [outputOnly]).joined(separator: "\n\n")
     }
 
     /// System prompt for transcribing audio directly (Gemini), optionally with cleanup in the same pass.
-    static func transcription(language: DictationLanguage, cleanup: Bool) -> String {
+    static func transcription(language: DictationLanguage, cleanup: Bool, vocabulary: String? = nil) -> String {
         var rules = ["Transcribe the speech in the audio accurately.", language.transcriptionRule]
         if cleanup { rules.append(Self.cleanup) }
+        if let vocabulary { rules.append(vocabulary) }
         rules.append(outputOnly + " If there is no speech, output nothing.")
         return rules.joined(separator: "\n\n")
     }
@@ -87,6 +90,17 @@ enum KeyCheck: Equatable {
 }
 
 /// A text pass after transcription: cleanup and/or Banglish → বাংলা.
+/// What one AI text pass should do.
+struct TextPass {
+    var cleanup = false
+    var toBengaliScript = false
+    var englishToLatin = false
+    /// Per-app style instruction (casual, formal, custom).
+    var style: String?
+    /// The user's vocabulary, as an instruction.
+    var vocabulary: String?
+}
+
 protocol TextProcessor {
-    func process(_ text: String, cleanup: Bool, toBengaliScript: Bool, englishToLatin: Bool) async throws -> String
+    func process(_ text: String, pass: TextPass) async throws -> String
 }

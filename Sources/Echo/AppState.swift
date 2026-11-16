@@ -82,6 +82,16 @@ final class AppState: ObservableObject {
         willSet { objectWillChange.send() }
         didSet { NSApp.appearance = appearance.nsAppearance }
     }
+    @AppStorage("shortcutMode") var shortcutMode: ShortcutMode = .hold { willSet { objectWillChange.send() } }
+    @AppStorage("doubleTapLock") var doubleTapLock = true { willSet { objectWillChange.send() } }
+    @AppStorage("pasteLastEnabled") var pasteLastEnabled = true {
+        willSet { objectWillChange.send() }
+        didSet { hotkeyMonitor.pasteLastEnabled = pasteLastEnabled }
+    }
+    @AppStorage("historyRetention") var historyRetention: HistoryRetention = .forever {
+        willSet { objectWillChange.send() }
+        didSet { pruneHistory() }
+    }
     @AppStorage("cloudBaseURL") var cloudBaseURL = "https://api.groq.com/openai/v1"
     @AppStorage("cloudModel") var cloudModel = "whisper-large-v3-turbo"
     @AppStorage("polishModel") var polishModel = "claude-haiku-5-5" { willSet { objectWillChange.send() } }
@@ -95,6 +105,11 @@ final class AppState: ObservableObject {
     private var sessionEngine: EngineKind = .apple
     private var recordingStartedAt: Date?
     private var statusTimer: Timer?
+    /// Recording continues without holding the key (Toggle mode, or a double-tap lock).
+    @Published private(set) var handsFree = false
+    private var lastQuickTap: Date?
+    /// The app in front when dictation started: where the text goes, and whose rule applies.
+    private var targetApp: (bundleID: String, name: String)?
 
     /// Presses shorter than this are treated as accidental and discarded.
     private let minimumHold: TimeInterval = 0.25
@@ -109,9 +124,13 @@ final class AppState: ObservableObject {
             self.levels.removeFirst()
             self.levels.append(level)
         }
-        hotkeyMonitor.onPress = { [weak self] in self?.beginDictation() }
-        hotkeyMonitor.onRelease = { [weak self] in self?.endDictation() }
+        hotkeyMonitor.onPress = { [weak self] in self?.hotkeyPressed() }
+        hotkeyMonitor.onRelease = { [weak self] in self?.hotkeyReleased() }
         hotkeyMonitor.onInterrupt = { [weak self] in self?.endDictation(discard: true) }
+        hotkeyMonitor.onEscape = { [weak self] in self?.endDictation(discard: true) }
+        hotkeyMonitor.onPasteLast = { [weak self] in self?.pasteLast() }
+        hotkeyMonitor.pasteLastEnabled = pasteLastEnabled
+        pruneHistory()
         hotkeyMonitor.onActiveChange = { [weak self] active in self?.hotkeyActive = active }
         hotkeyMonitor.start(hotkey: hotkey)
 
@@ -188,6 +207,47 @@ final class AppState: ObservableObject {
 
     // MARK: Dictation
 
+    /// Hold: press starts, release finishes; a quick double tap locks it hands-free.
+    /// Toggle: each press starts or finishes.
+    private func hotkeyPressed() {
+        if phase == .listening && (handsFree || shortcutMode == .toggle) {
+            endDictation(force: true)
+            return
+        }
+        let doubleTap = shortcutMode == .hold && doubleTapLock
+            && lastQuickTap.map { Date().timeIntervalSince($0) < 0.45 } == true
+        lastQuickTap = nil
+        beginDictation()
+        if phase == .listening && (shortcutMode == .toggle || doubleTap) {
+            handsFree = true
+        }
+    }
+
+    private func hotkeyReleased() {
+        guard shortcutMode == .hold, !handsFree, phase == .listening else { return }
+        if let started = recordingStartedAt, Date().timeIntervalSince(started) < minimumHold {
+            lastQuickTap = Date() // first half of a possible double tap
+        }
+        endDictation()
+    }
+
+    /// ⌥⇧V: types the last dictation again.
+    func pasteLast() {
+        guard phase != .listening, let last = entries.first?.text else { return }
+        let echoInFront = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier
+        if accessibilityGranted && !echoInFront {
+            TextInserter.insert(last)
+        } else {
+            card.show(last)
+        }
+    }
+
+    private func pruneHistory() {
+        guard let maxAge = historyRetention.maxAge else { return }
+        let cutoff = Date().addingTimeInterval(-maxAge)
+        if entries.contains(where: { $0.date < cutoff }) { entries.removeAll { $0.date < cutoff } }
+    }
+
     /// Click-to-talk from the menu bar: works even without the hotkey.
     func toggleDictation() {
         if phase == .listening {
@@ -211,6 +271,12 @@ final class AppState: ObservableObject {
             return
         }
         card.hide()
+        if let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier != Bundle.main.bundleIdentifier,
+           let bundleID = app.bundleIdentifier {
+            targetApp = (bundleID, app.localizedName ?? bundleID)
+        } else {
+            targetApp = nil
+        }
         let session: DictationSession
         do {
             sessionEngine = effectiveEngine
@@ -239,6 +305,7 @@ final class AppState: ObservableObject {
         }
         self.session = session
         recordingStartedAt = Date()
+        hotkeyMonitor.escapeCancels = true
         phase = .listening
         play("Tink")
         hud.show(state: self)
@@ -251,6 +318,8 @@ final class AppState: ObservableObject {
         let url = recorder.stop()
         recorder.onBuffer = nil
         self.session = nil
+        hotkeyMonitor.escapeCancels = false
+        handsFree = false
         level = 0
         levels = Array(repeating: 0, count: Self.waveformBars)
 
@@ -271,9 +340,9 @@ final class AppState: ObservableObject {
         defer { try? FileManager.default.removeItem(at: url) }
         let started = Date()
         do {
-            var text = try await session.finish(recording: url).trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = try await session.finish(recording: url).trimmingCharacters(in: .whitespacesAndNewlines)
             let transcribed = Date()
-            text = await postProcess(text)
+            let text = await postProcess(raw)
             Log.app.notice("""
                 Transcribed \(text.count) chars: engine \(Int(transcribed.timeIntervalSince(started) * 1000))ms, \
                 total \(Int(Date().timeIntervalSince(started) * 1000))ms
@@ -283,7 +352,10 @@ final class AppState: ObservableObject {
                 notify("Didn't catch that")
                 return
             }
-            let entry = DictationEntry(text: text, date: Date(), seconds: duration)
+            let entry = DictationEntry(text: text, date: Date(), seconds: duration,
+                                       raw: raw == text ? nil : raw, app: targetApp?.name,
+                                       engine: sessionEngine.shortName)
+            pruneHistory()
             entries.insert(entry, at: 0)
             if entries.count > Self.historyLimit { entries.removeLast(entries.count - Self.historyLimit) }
             stats.add(entry)
@@ -301,18 +373,24 @@ final class AppState: ObservableObject {
     /// Cleanup and/or Banglish → বাংলা. Falls back to the offline converter if the AI call fails,
     /// so a network hiccup never loses the dictation.
     private func postProcess(_ text: String) async -> String {
+        let vocabulary = Vocabulary.shared
+        let text = vocabulary.applyReplacements(text)
         guard !text.isEmpty, sessionEngine != .gemini else { return text } // Gemini did it all in one pass
+        let rule = AppRules.shared.rule(for: targetApp?.bundleID)
+        let cleanup = rule?.cleanup == .on || (rule?.cleanup != .off && polishEnabled)
         let writesBengali = BanglishConverter.containsBengaliScript(text)
         let needsScript = language == .banglaScript && !writesBengali
         // Engines that hear Bengali directly may spell English words in Bengali letters.
         let englishToLatin = language == .banglaScript && writesBengali && sessionEngine != .apple
+        let style = rule?.styleNote
         let processor = makeProcessor()
-        guard polishEnabled || needsScript || (englishToLatin && processor != nil) else { return text }
+        guard cleanup || needsScript || (processor != nil && (englishToLatin || style != nil)) else { return text }
 
         if let processor {
             do {
-                return try await processor.process(text, cleanup: polishEnabled, toBengaliScript: needsScript,
-                                                   englishToLatin: englishToLatin)
+                let pass = TextPass(cleanup: cleanup, toBengaliScript: needsScript, englishToLatin: englishToLatin,
+                                    style: style, vocabulary: vocabulary.promptNote)
+                return vocabulary.applyReplacements(try await processor.process(text, pass: pass))
             } catch {
                 Log.app.error("AI pass failed: \(error.localizedDescription, privacy: .public)")
                 if case EchoError.http(let status, let body) = error {
@@ -327,7 +405,7 @@ final class AppState: ObservableObject {
             }
         }
         let converted = needsScript ? BanglishConverter.convert(text) : text
-        return polishEnabled ? OfflineCleanup.clean(converted) : converted
+        return cleanup ? OfflineCleanup.clean(converted) : converted
     }
 
     /// Set when the AI pass failed; shown after the (offline-processed) text is delivered.
@@ -373,20 +451,21 @@ final class AppState: ObservableObject {
     private func makeEngine(_ kind: EngineKind) throws -> TranscriptionEngine {
         switch kind {
         case .apple:
-            return AppleSpeechEngine(locale: language.locale)
+            return AppleSpeechEngine(locale: language.locale, contextualStrings: Vocabulary.shared.termList)
         case .elevenlabs:
             guard let key = SecretStore.get(.elevenlabs) else { throw EchoError.missingAPIKey("ElevenLabs") }
-            return ElevenLabsEngine(apiKey: key, language: language.whisperCode)
+            return ElevenLabsEngine(apiKey: key, language: language.whisperCode, keyterms: Vocabulary.shared.termList)
         case .whisperLocal:
             guard LocalWhisper.shared.isDownloaded else { throw EchoError.modelNotDownloaded }
             return LocalWhisperEngine(language: language.whisperCode)
         case .gemini:
             guard let key = SecretStore.get(.gemini) else { throw EchoError.missingAPIKey("Gemini") }
-            return GeminiEngine(apiKey: key, model: geminiModel, language: language, cleanup: polishEnabled)
+            return GeminiEngine(apiKey: key, model: geminiModel, language: language, cleanup: polishEnabled,
+                                vocabulary: Vocabulary.shared.promptNote)
         case .cloud:
             guard let key = SecretStore.get(.cloudSTT) else { throw EchoError.missingAPIKey("speech-to-text") }
             return OpenAICompatibleEngine(baseURL: cloudBaseURL, model: cloudModel, apiKey: key,
-                                          language: language.whisperCode)
+                                          language: language.whisperCode, prompt: Vocabulary.shared.termList)
         }
     }
 
@@ -437,6 +516,11 @@ struct DictationEntry: Codable, Equatable, Identifiable {
     let date: Date
     /// How long the hotkey was held.
     let seconds: TimeInterval
+    /// What the engine heard, when cleanup changed it.
+    var raw: String?
+    /// The app the text went to, and the engine that heard it.
+    var app: String?
+    var engine: String?
 
     var words: Int { text.split(whereSeparator: \.isWhitespace).count }
 }
@@ -528,6 +612,18 @@ enum EchoError: LocalizedError {
         case .http(let code, let body): "API error \(code): \(body.prefix(120))"
         case .modelNotDownloaded: "Download the Whisper model in Settings → Dictation"
         case .unsupportedLanguage(let id): "On-device engine doesn't support \(id). Try a cloud engine."
+        }
+    }
+}
+
+extension EngineKind {
+    var shortName: String {
+        switch self {
+        case .apple: "On-device"
+        case .elevenlabs: "ElevenLabs Scribe"
+        case .gemini: "Gemini"
+        case .whisperLocal: "Local Whisper"
+        case .cloud: "Whisper API"
         }
     }
 }

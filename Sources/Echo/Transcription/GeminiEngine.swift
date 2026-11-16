@@ -7,13 +7,14 @@ struct GeminiEngine: TranscriptionEngine {
     let model: String
     let language: DictationLanguage
     let cleanup: Bool
+    var vocabulary: String?
 
     func makeSession() -> DictationSession { FileSession(transcribe) }
 
     func transcribe(_ audioURL: URL) async throws -> String {
         let audio = try Data(contentsOf: audioURL).base64EncodedString()
         return try await GeminiClient(apiKey: apiKey, model: model).generate(
-            system: Prompts.transcription(language: language, cleanup: cleanup),
+            system: Prompts.transcription(language: language, cleanup: cleanup, vocabulary: vocabulary),
             parts: [
                 ["inline_data": ["mime_type": "audio/wav", "data": audio]],
                 ["text": "Transcribe this dictation."],
