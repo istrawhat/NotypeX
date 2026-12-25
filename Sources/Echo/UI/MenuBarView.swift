@@ -22,7 +22,7 @@ struct MenuBarView: View {
             footer
         }
         .frame(width: 340)
-        .background(Brand.cream)
+        .background(Brand.canvas)
     }
 
     private var header: some View {
@@ -30,7 +30,7 @@ struct MenuBarView: View {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 28, height: 28)
-            Text("Echo")
+            Text("NotypeX")
                 .font(Brand.display(22))
                 .foregroundStyle(Brand.ink)
             Spacer()
@@ -67,7 +67,7 @@ struct MenuBarView: View {
             .buttonStyle(PressableStyle())
 
             Button { HomeWindowController.shared.show(page: .home) } label: {
-                FooterLabel(icon: "macwindow", text: "Open Echo")
+                FooterLabel(icon: "macwindow", text: "Open NotypeX")
             }
             .buttonStyle(PressableStyle())
 
@@ -94,16 +94,16 @@ struct StatusChip: View {
         case .listening: ("Listening", Brand.coral)
         case .transcribing: ("Writing", Brand.ink)
         case .error: ("Error", Brand.coral)
-        default: state.isReady ? ("Ready", Brand.teal) : ("Setup needed", Brand.coral)
+        default: state.isReady ? ("Ready", Brand.ready) : ("Setup needed", Brand.coral)
         }
         HStack(spacing: 6) {
-            Circle().fill(color == Brand.teal ? Color(hex: 0x7EE0B5) : color).frame(width: 6, height: 6)
+            Circle().fill(color).frame(width: 6, height: 6)
             Text(text).font(.system(size: 11, weight: .semibold))
         }
-        .foregroundStyle(color == Brand.teal ? .white : Brand.ink)
+        .foregroundStyle(Brand.ink)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(Capsule().fill(color == Brand.teal ? Brand.teal : color.opacity(0.14)))
+        .background(Capsule().fill(color.opacity(0.12)))
     }
 }
 
@@ -121,7 +121,7 @@ struct TalkButton: View {
                         .frame(width: 44, height: 44)
                     Image(systemName: listening ? "stop.fill" : "mic.fill")
                         .font(.system(size: listening ? 15 : 17, weight: .semibold))
-                        .foregroundStyle(listening ? Color.white : Brand.cream)
+                        .foregroundStyle(listening ? Color.white : Brand.canvas)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     if listening {
@@ -163,11 +163,11 @@ struct LanguageSwitch: View {
                 Button { state.language = option } label: {
                     Text(option.shortLabel)
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(selected ? Brand.onLavender : Brand.muted)
+                        .foregroundStyle(selected ? Brand.ink : Brand.muted)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
                         .background {
-                            if selected { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.lavender) }
+                            if selected { RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.raised).shadow(color: .black.opacity(0.1), radius: 2, y: 1) }
                         }
                         .contentShape(Rectangle())
                 }
@@ -187,22 +187,23 @@ struct CleanupToggle: View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Brand.onLavender)
+                .foregroundStyle(Brand.goldText)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.lavender))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.gold.opacity(0.14)))
             VStack(alignment: .leading, spacing: 1) {
                 Text("AI cleanup")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Brand.ink)
-                if case .failed(let problem) = state.claudeKeyCheck {
+                if state.cleanupEngine == .claude, case .failed(let problem) = state.claudeKeyCheck {
                     Text(problem)
                         .font(.system(size: 10.5))
                         .foregroundStyle(Brand.coral)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(state.hasAIKey
-                         ? "Claude removes fillers, fixes punctuation"
-                         : "Add your Claude key in Settings → AI Cleanup")
+                    Text(state.cleanupEngine == .local
+                         ? "On this Mac · \(LocalCleanup.shared.selectedModel.name)"
+                         : state.hasAIKey ? "\(state.cleanupEngine.label) removes fillers, fixes punctuation"
+                         : "Add a Claude or Gemini key in Settings")
                         .font(.system(size: 10.5))
                         .foregroundStyle(Brand.muted)
                 }
@@ -212,7 +213,7 @@ struct CleanupToggle: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .labelsHidden()
-                .tint(Brand.teal)
+                .tint(Brand.gold)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
@@ -250,7 +251,7 @@ private struct RecentList: View {
                         Spacer(minLength: 4)
                         Image(systemName: state.justCopied == text ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(state.justCopied == text ? Brand.teal : Brand.muted)
+                            .foregroundStyle(state.justCopied == text ? Brand.ready : Brand.muted)
                     }
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.surface))

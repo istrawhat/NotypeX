@@ -1,4 +1,4 @@
-// Renders Echo's app icon (1024×1024 PNG) with CoreGraphics.
+// Renders NotypeX's app icon (1024×1024 PNG) with CoreGraphics.
 // Usage: swift scripts/make-icon.swift Assets/AppIcon-1024.png
 import AppKit
 
@@ -34,8 +34,8 @@ let ink = CGGradient(colorsSpace: space, colors: [rgb(0x2A2A28), rgb(0x141414)] 
 ctx.drawLinearGradient(ink, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
 ctx.restoreGState()
 
-// Waveform in cream: a voice that trails off into its echo (bars fade to the right).
-// The tallest bar is lavender, the one accent.
+// Waveform in champagne gold: a voice that trails off into its echo (bars fade to the right).
+// The tallest bar is brightest.
 let heights: [CGFloat] = [0.30, 0.58, 0.88, 1.0, 0.72, 0.48, 0.30]
 let alphas: [CGFloat] = [1, 1, 1, 1, 0.8, 0.55, 0.32]
 let barWidth: CGFloat = 58, gap: CGFloat = 34, maxHeight: CGFloat = 430
@@ -46,7 +46,7 @@ for (i, h) in heights.enumerated() {
     let height = maxHeight * h
     let rect = CGRect(x: startX + CGFloat(i) * (barWidth + gap), y: (size - height) / 2, width: barWidth, height: height)
     ctx.addPath(CGPath(roundedRect: rect, cornerWidth: barWidth / 2, cornerHeight: barWidth / 2, transform: nil))
-    ctx.setFillColor(i == 3 ? rgb(0xF0D7FF) : rgb(0xFFFFEB, alphas[i]))
+    ctx.setFillColor(i == 3 ? rgb(0xF0CF8A) : rgb(0xE3BC72, alphas[i]))
     ctx.fillPath()
 }
 

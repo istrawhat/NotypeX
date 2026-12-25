@@ -9,8 +9,9 @@ final class TranscriptCardController {
     private let model = TranscriptCardModel()
     private var dismissal: DispatchWorkItem?
 
-    func show(_ text: String) {
+    func show(_ text: String, title: String = "No text field found. Here's what you said", seconds: TimeInterval = 20) {
         model.text = text
+        model.title = title
         model.copied = false
         model.onCopy = { [weak self] in self?.copy() }
         model.onClose = { [weak self] in self?.hide() }
@@ -42,7 +43,7 @@ final class TranscriptCardController {
             ctx.duration = 0.18
             panel.animator().alphaValue = 1
         }
-        scheduleDismissal(after: 20)
+        scheduleDismissal(after: seconds)
     }
 
     func hide() {
@@ -73,6 +74,7 @@ final class TranscriptCardController {
 
 final class TranscriptCardModel: ObservableObject {
     @Published var text = ""
+    @Published var title = ""
     @Published var copied = false
     var onCopy: () -> Void = {}
     var onClose: () -> Void = {}
@@ -84,7 +86,7 @@ struct TranscriptCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Text("No text field found. Here's what you said")
+                Text(model.title)
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(Brand.muted)
                 Spacer()
@@ -110,14 +112,14 @@ struct TranscriptCardView: View {
                 Button(action: model.onCopy) {
                     Label(model.copied ? "Copied" : "Copy", systemImage: model.copied ? "checkmark" : "doc.on.doc")
                 }
-                .buttonStyle(LavenderButtonStyle())
+                .buttonStyle(PrimaryButtonStyle())
             }
         }
         .padding(18)
         .frame(width: 420, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Brand.cream)
+                .fill(Brand.canvas)
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.line))
                 .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
         }

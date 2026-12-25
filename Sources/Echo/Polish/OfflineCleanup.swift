@@ -56,6 +56,11 @@ enum AIModels {
         ("gemini-3.5-flash-lite", "3.5 Flash-Lite · fastest"),
     ]
 
+    static let groq: [(id: String, label: String)] = [
+        ("whisper-large-v3", "Large v3 · more accurate"),
+        ("whisper-large-v3-turbo", "Large v3 Turbo · faster"),
+    ]
+
     /// Maps a free-typed name like "opus" to a real model ID.
     static func normalizedClaude(_ id: String) -> String {
         if claude.contains(where: { $0.id == id }) { return id }

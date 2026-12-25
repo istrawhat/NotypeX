@@ -30,6 +30,7 @@ struct EchoApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Task { @MainActor in
+            if PreviewRenderer.runIfRequested() { NSApp.terminate(nil); return }
             let state = AppState.shared
             state.start()
             HomeWindowController.shared.show()

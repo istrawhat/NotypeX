@@ -10,250 +10,196 @@ struct SettingsView: View {
                 .padding(28)
         }
         .frame(width: 640, height: 640)
-        .background(Brand.cream)
+        .background(Brand.canvas)
     }
 }
 
-/// All settings as branded cards (not the stock macOS form).
+/// Settings: shortcut, language, cleanup and style, keys, general. Models have their own page.
 struct SettingsPage: View {
     @EnvironmentObject var state: AppState
     @ObservedObject private var keys = APIKeys.shared
+    @ObservedObject private var local = LocalCleanup.shared
+    @ObservedObject private var nav = MainNav.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PageTitle(title: "Settings", subtitle: "Tune how Echo listens and writes.")
+        VStack(alignment: .leading, spacing: 26) {
+            PageTitle(title: "Settings", subtitle: "How NotypeX listens and writes.")
 
-            SettingsCard(icon: "keyboard", title: "Shortcut",
-                         subtitle: "Esc cancels a recording at any time.") {
+            SettingsGroup(title: "Shortcut", footer: "Esc cancels a recording at any time.") {
                 ShortcutRecorder()
+                RowDivider()
                 SettingRow(title: "Mode") {
                     Picker("", selection: $state.shortcutMode) {
                         ForEach(ShortcutMode.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 300)
+                    .frame(width: 280)
                 }
                 if state.shortcutMode == .hold {
-                    SettingRow(title: "Double-tap to lock", detail: "Tap the shortcut twice to keep recording hands-free; press once more to finish") {
-                        Toggle("", isOn: $state.doubleTapLock).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
+                    RowDivider()
+                    SettingRow(title: "Hands-free lock", detail: state.hotkey.modifierOnly ? "Double-tap, or press Space while holding" : "Double-tap to keep recording") {
+                        EchoToggle(isOn: $state.doubleTapLock)
                     }
                 }
-                SettingRow(title: "Paste last dictation", detail: "Types your previous dictation again, in any app") {
+                RowDivider()
+                SettingRow(title: "Paste last dictation", detail: "Types your previous dictation again") {
                     HStack(spacing: 10) {
                         Keycap(text: "⌥⇧V")
-                        Toggle("", isOn: $state.pasteLastEnabled).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
+                        EchoToggle(isOn: $state.pasteLastEnabled)
                     }
                 }
             }
 
-            SettingsCard(icon: "character.bubble", title: "Language", subtitle: languageNote) {
+            SettingsGroup(title: "Language", footer: languageNote) {
                 SettingRow(title: "Dictation language") {
                     Picker("", selection: $state.language) {
                         ForEach(DictationLanguage.allCases) { Text($0.label).tag($0) }
                     }
                     .labelsHidden()
-                    .frame(width: 240)
+                    .frame(width: 220)
                 }
             }
 
-            SettingsCard(icon: "waveform", title: "Speech recognition", subtitle: engineNote) {
-                SettingRow(title: "Engine") {
-                    Picker("", selection: $state.engine) {
-                        ForEach(EngineKind.allCases) { Text($0.label).tag($0) }
+            SettingsGroup(title: "Cleanup", footer: cleanupNote) {
+                SettingRow(title: "Clean up dictation", detail: "Fillers, stutters, “no wait…” corrections") {
+                    EchoToggle(isOn: $state.polishEnabled)
+                }
+                RowDivider()
+                SettingRow(title: "Cleaned by") {
+                    Picker("", selection: $state.cleanupEngine) {
+                        ForEach(CleanupEngine.allCases) { Text($0.label).tag($0) }
                     }
+                    .pickerStyle(.segmented)
                     .labelsHidden()
                     .frame(width: 280)
                 }
-                switch state.engine {
-                case .apple:
-                    EmptyView()
-                case .parakeet:
-                    ParakeetSection(parakeet: Parakeet.shared, englishOnly: state.language != .english)
-                case .elevenlabs:
-                    SettingRow(title: "ElevenLabs API key", detail: "elevenlabs.io → Developers → API Keys") {
-                        SecureField("", text: $keys.elevenlabs).textFieldStyle(.roundedBorder).frame(width: 280)
-                    }
-                case .whisperLocal:
-                    WhisperModelSection(whisper: LocalWhisper.shared)
-                case .gemini:
-                    SettingRow(title: "Gemini API key") {
-                        SecureField("", text: $keys.gemini).textFieldStyle(.roundedBorder).frame(width: 280)
-                    }
-                    SettingRow(title: "Model") {
-                        Picker("", selection: $state.geminiModel) {
-                            ForEach(AIModels.gemini, id: \.id) { Text($0.label).tag($0.id) }
+                RowDivider()
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Style").font(.system(size: 13, weight: .medium)).foregroundStyle(Brand.ink)
+                        Spacer()
+                        Picker("", selection: $state.writingStyle) {
+                            ForEach(WritingStyle.allCases) { Text($0.label).tag($0) }
                         }
+                        .pickerStyle(.segmented)
                         .labelsHidden()
-                        .frame(width: 280)
+                        .frame(width: 360)
                     }
-                case .cloud:
-                    SettingRow(title: "Base URL") {
-                        TextField("", text: $state.cloudBaseURL).textFieldStyle(.roundedBorder).frame(width: 280)
-                    }
-                    SettingRow(title: "Model") {
-                        TextField("", text: $state.cloudModel).textFieldStyle(.roundedBorder).frame(width: 280)
-                    }
-                    SettingRow(title: "API key") {
-                        SecureField("", text: $keys.cloudSTT).textFieldStyle(.roundedBorder).frame(width: 280)
-                    }
+                    Text(state.writingStyle.example)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Brand.muted)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .padding(.vertical, 11)
+            }
+
+            SettingsGroup(title: "Editing and pasting", footer: "Password fields and terminals are never read, and NotypeX never takes screenshots.") {
+                SettingRow(title: "Edit selected text", detail: "Select text, hold the shortcut and say “make this shorter”") {
+                    EchoToggle(isOn: $state.editMode)
+                }
+                RowDivider()
+                SettingRow(title: "Use nearby text for spelling",
+                           detail: "Sends up to 400 characters around your cursor to the service that writes or cleans your dictation") {
+                    EchoToggle(isOn: $state.useNearbyText)
+                }
+                RowDivider()
+                SettingRow(title: "Paste where I started", detail: "Returns to that field, even if you switched windows") {
+                    EchoToggle(isOn: $state.pasteWhereStarted)
                 }
             }
 
-            SettingsCard(icon: "sparkles", title: "AI cleanup",
-                         subtitle: keys.anthropic.isEmpty
-                            ? "Without a key, a basic offline pass removes hesitation sounds and stutters. Add your Claude key for the full cleanup and accurate বাংলা spelling."
-                            : "Claude removes fillers, stutters and spoken corrections, and fixes বাংলা spelling and যুক্তাক্ষর.") {
-                SettingRow(title: "Clean up dictation", detail: "Fillers, stutters, “no wait…” corrections") {
-                    Toggle("", isOn: $state.polishEnabled).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
-                }
-                SettingRow(title: "Anthropic API key") {
+            SettingsGroup(title: "API keys", footer: "Keys stay in a private file on this Mac. NotypeX sends audio or text only to the service you choose.") {
+                SettingRow(title: "Claude", detail: "Cleanup and বাংলা spelling · console.anthropic.com") {
                     VStack(alignment: .trailing, spacing: 4) {
-                        SecureField("sk-ant-api…", text: $keys.anthropic).textFieldStyle(.roundedBorder).frame(width: 280)
+                        SecureField("sk-ant-api…", text: $keys.anthropic).textFieldStyle(.roundedBorder).frame(width: 260)
                         KeyStatusLine(check: keys.anthropicCheck)
                     }
                 }
-                SettingRow(title: "Workspace ID", detail: "Only if Anthropic asks for it") {
-                    TextField("wrkspc_…", text: $keys.workspaceID).textFieldStyle(.roundedBorder).frame(width: 280)
+                RowDivider()
+                SettingRow(title: "Groq", detail: "Whisper speech engine, free tier · console.groq.com") {
+                    SecureField("gsk_…", text: $keys.groq).textFieldStyle(.roundedBorder).frame(width: 260)
                 }
-                SettingRow(title: "Model") {
-                    Picker("", selection: $state.polishModel) {
-                        ForEach(AIModels.claude, id: \.id) { Text($0.label).tag($0.id) }
+                RowDivider()
+                SettingRow(title: "ElevenLabs", detail: "Scribe speech engine · elevenlabs.io") {
+                    SecureField("", text: $keys.elevenlabs).textFieldStyle(.roundedBorder).frame(width: 260)
+                }
+                RowDivider()
+                SettingRow(title: "Gemini", detail: "Speech engine and cleanup · aistudio.google.com") {
+                    SecureField("", text: $keys.gemini).textFieldStyle(.roundedBorder).frame(width: 260)
+                }
+                RowDivider()
+                DisclosureGroup(isExpanded: $nav.showAdvanced) {
+                    SettingRow(title: "Claude workspace ID", detail: "Only if Anthropic asks for it") {
+                        TextField("wrkspc_…", text: $keys.workspaceID).textFieldStyle(.roundedBorder).frame(width: 260)
                     }
-                    .labelsHidden()
-                    .frame(width: 280)
+                } label: {
+                    Text("Advanced").font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.muted)
                 }
+                .padding(.vertical, 10)
             }
 
-            SettingsCard(icon: "slider.horizontal.3", title: "General") {
+            SettingsGroup(title: "General") {
                 SettingRow(title: "Appearance") {
                     Picker("", selection: $state.appearance) {
                         ForEach(AppearanceMode.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 240)
+                    .frame(width: 220)
                 }
-                SettingRow(title: "Launch Echo at login") {
-                    Toggle("", isOn: $state.launchAtLogin).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
-                }
-                SettingRow(title: "Keep history", detail: "Older dictations are deleted automatically") {
+                RowDivider()
+                SettingRow(title: "Launch at login") { EchoToggle(isOn: $state.launchAtLogin) }
+                RowDivider()
+                SettingRow(title: "Start and stop sounds") { EchoToggle(isOn: $state.soundsEnabled) }
+                RowDivider()
+                SettingRow(title: "Keep history") {
                     Picker("", selection: $state.historyRetention) {
                         ForEach(HistoryRetention.allCases) { Text($0.label).tag($0) }
                     }
                     .labelsHidden()
                     .frame(width: 140)
                 }
-                SettingRow(title: "Start and stop sounds") {
-                    Toggle("", isOn: $state.soundsEnabled).toggleStyle(.switch).labelsHidden().tint(Brand.teal)
-                }
+                RowDivider()
                 SettingRow(title: "Permissions", detail: "Microphone and Accessibility") {
                     Button("Open Setup") { OnboardingController.shared.show() }
                         .buttonStyle(OutlineButtonStyle())
                 }
             }
         }
-        .frame(maxWidth: 640, alignment: .leading)
+        .frame(maxWidth: 680, alignment: .leading)
     }
 
     private var languageNote: String {
         switch state.language {
         case .banglaScript:
-            let auto = "Speak Bengali, English or both: English stays English, Bengali is written in বাংলা. "
-            if state.engine == .gemini { return auto + "Gemini writes it directly." }
-            return auto + (keys.anthropicCheck == .valid
-                ? "Claude fixes spelling and যুক্তাক্ষর."
-                : "Without a working Claude key the spelling is approximate.")
+            "Speak Bengali, English or both: English stays English, Bengali is written in বাংলা."
         case .banglish:
-            return "Speak Bengali, English or both. Bengali is written in English letters, e.g. “amar sonar bangla”."
+            "Speak Bengali, English or both. Bengali is written in English letters, e.g. “amar sonar bangla”."
         case .english, .system:
-            return "Echo writes exactly what you say."
+            "NotypeX writes exactly what you say."
         }
     }
 
-    private var engineNote: String {
-        switch state.engine {
-        case .apple: "Transcribes while you talk, so text is ready the moment you let go. Works offline. Its Bengali is weak: it only writes Banglish, which Claude then has to guess from."
-        case .parakeet: "NVIDIA's Parakeet Unified English, on your Mac's Neural Engine: offline and private, about 50 ms after you let go. English only; live words still come from On-device. Licensed by NVIDIA Corporation under the NVIDIA Open Model License."
-        case .elevenlabs: "Sends your audio to ElevenLabs after you let go and writes বাংলা directly. The most accurate for Bengali in published benchmarks; about 1–2 seconds. Live words still come from On-device. Paid per minute of audio."
-        case .whisperLocal: state.language == .english
-            ? "Runs OpenAI's Whisper on your Mac's Neural Engine: offline and private. It starts after you let go, so it's slower than On-device."
-            : "Not recommended for বাংলা: in tests on this Mac, Whisper's Bengali was garbled and took 7–40 s per sentence. Banglish always uses On-device."
-        case .gemini: "Sends audio to Google after you let go. About a second slower than on-device, but the most accurate for বাংলা."
-        case .cloud: "Groq (whisper-large-v3-turbo) is the fastest; OpenAI's gpt-4o-transcribe is strong for বাংলা."
-        }
-    }
-}
-
-// MARK: Building blocks
-
-/// Large serif page heading used across the main window.
-struct PageTitle: View {
-    let title: String
-    var subtitle: String? = nil
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(Brand.display(32)).foregroundStyle(Brand.ink)
-            if let subtitle {
-                Text(subtitle).font(Brand.display(15, italic: true)).foregroundStyle(Brand.muted)
+    private var cleanupNote: String {
+        switch state.cleanupEngine {
+        case .claude:
+            return keys.anthropic.isEmpty
+                ? "Add a Claude key below for full cleanup. Without one, a basic offline pass removes hesitation sounds and stutters."
+                : "Claude cleans up and spells বাংলা correctly. Text is sent to Anthropic."
+        case .gemini:
+            if keys.gemini.isEmpty { return "Add a Gemini key below to clean up with Gemini." }
+            return state.engine == .gemini
+                ? "Gemini hears and cleans in one step, so there's no extra wait. Text and audio are sent to Google."
+                : "Gemini cleans up and spells বাংলা correctly. Text is sent to Google."
+        case .local:
+            if LocalCleanup.serverBinary == nil {
+                return "Cleanup on this Mac needs llama.cpp. Install it with: brew install llama.cpp"
             }
-        }
-    }
-}
-
-/// A rounded card with an icon header; rows inside are separated by hairlines.
-struct SettingsCard<Content: View>: View {
-    let icon: String
-    let title: String
-    var subtitle: String? = nil
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Brand.onLavender)
-                    .frame(width: 32, height: 32)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Brand.lavender))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Brand.ink)
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(Brand.muted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+            if !local.isDownloaded(local.selectedModel) {
+                return "Download a cleanup model in Models. Until then NotypeX uses your cloud key or the basic pass."
             }
-            VStack(alignment: .leading, spacing: 12) {
-                content
-            }
-            .padding(.leading, 44)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Brand.surface))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.line))
-    }
-}
-
-/// One setting: label (and optional hint) on the left, control on the right.
-struct SettingRow<Control: View>: View {
-    let title: String
-    var detail: String? = nil
-    @ViewBuilder let control: Control
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Brand.ink)
-                if let detail {
-                    Text(detail).font(.system(size: 11)).foregroundStyle(Brand.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 12)
-            control
+            return "\(local.selectedModel.name) cleans up on this Mac: free and private. বাংলা still goes to Claude or Gemini when you have a key, because small models spell it poorly."
         }
     }
 }
@@ -263,8 +209,7 @@ private struct ShortcutRecorder: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
-        SettingRow(title: "Push-to-talk shortcut",
-                   detail: "One key, a combo like ⌃⌥Space, or several modifiers like ⌃⌥") {
+        SettingRow(title: "Push-to-talk shortcut", detail: "One key, a combo like ⌃⌥Space, or modifiers like ⌃⌥") {
             HStack(spacing: 8) {
                 if state.isRecordingHotkey {
                     Text("Press keys… Esc cancels")
@@ -274,8 +219,8 @@ private struct ShortcutRecorder: View {
                         .buttonStyle(OutlineButtonStyle())
                 } else {
                     Keycap(text: state.hotkey.label)
-                    Button("Record New") { state.recordHotkey() }
-                        .buttonStyle(LavenderButtonStyle())
+                    Button("Change") { state.recordHotkey() }
+                        .buttonStyle(OutlineButtonStyle())
                         .disabled(!state.hotkeyActive)
                 }
             }
@@ -284,120 +229,14 @@ private struct ShortcutRecorder: View {
             Text("Your 🌐 key also has a system action. Set Keyboard → “Press 🌐 key to” → Do Nothing.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Brand.coral)
+                .padding(.bottom, 10)
         }
         if !state.hotkeyActive {
-            Text("Turn on Accessibility for Echo (Setup) to use or record a shortcut.")
+            Text("Turn on Accessibility for NotypeX (Setup) to use or record a shortcut.")
                 .font(.system(size: 11.5))
                 .foregroundStyle(Brand.muted)
+                .padding(.bottom, 10)
         }
-    }
-}
-
-/// Download and status for the Parakeet engine.
-private struct ParakeetSection: View {
-    @ObservedObject var parakeet: Parakeet
-    let englishOnly: Bool
-
-    var body: some View {
-        if englishOnly {
-            Text("Parakeet only understands English. Set Language to English only to use it; other languages keep using On-device.")
-                .font(.system(size: 11.5))
-                .foregroundStyle(Brand.coral)
-        }
-        SettingRow(title: "Model", detail: "Parakeet Unified English 0.6B, about 0.7 GB") {
-            HStack(spacing: 8) {
-                switch parakeet.status {
-                case .notDownloaded:
-                    Text("Not downloaded").foregroundStyle(Brand.muted)
-                    Button("Download") { parakeet.prepare() }.buttonStyle(LavenderButtonStyle())
-                case .downloading(let fraction):
-                    ProgressView(value: fraction).frame(width: 140)
-                    Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(Brand.muted)
-                case .downloaded:
-                    Text("Downloaded").foregroundStyle(Brand.muted)
-                    Button("Load Now") { parakeet.prepare() }.buttonStyle(OutlineButtonStyle())
-                case .loading:
-                    ProgressView().controlSize(.small)
-                    Text("Preparing for your Mac…").foregroundStyle(Brand.muted)
-                case .ready:
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.teal)
-                    Text("Ready").foregroundStyle(Brand.ink)
-                    Button("Delete") { parakeet.deleteModel() }.buttonStyle(OutlineButtonStyle())
-                case .failed(let message):
-                    Text(message).foregroundStyle(Brand.coral).lineLimit(2)
-                    Button("Retry") { parakeet.prepare() }.buttonStyle(OutlineButtonStyle())
-                }
-            }
-            .font(.system(size: 12))
-        }
-    }
-}
-
-/// Model choice, download progress and status for the Local Whisper engine.
-private struct WhisperModelSection: View {
-    @ObservedObject var whisper: LocalWhisper
-
-    var body: some View {
-        SettingRow(title: "Whisper model") {
-            Picker("", selection: $whisper.model) {
-                ForEach(WhisperModel.allCases) { Text($0.label).tag($0) }
-            }
-            .labelsHidden()
-            .frame(width: 280)
-            .disabled(isBusy)
-        }
-
-        SettingRow(title: "Status") {
-            HStack(spacing: 8) {
-                switch whisper.status {
-                case .notDownloaded:
-                    Text("Not downloaded").foregroundStyle(Brand.muted)
-                    Button("Download") { whisper.download() }.buttonStyle(LavenderButtonStyle())
-                case .downloading(let fraction):
-                    ProgressView(value: fraction).frame(width: 140)
-                    Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(Brand.muted)
-                case .downloaded:
-                    Text("Downloaded").foregroundStyle(Brand.muted)
-                    Button("Load Now") { whisper.load() }.buttonStyle(OutlineButtonStyle())
-                case .loading:
-                    ProgressView().controlSize(.small)
-                    Text("Preparing for your Mac…").foregroundStyle(Brand.muted)
-                case .ready:
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.teal)
-                    Text("Ready").foregroundStyle(Brand.ink)
-                case .failed(let message):
-                    Text(message).foregroundStyle(Brand.coral).lineLimit(2)
-                    Button("Retry") {
-                        if whisper.isDownloaded { whisper.load() } else { whisper.download() }
-                    }
-                    .buttonStyle(OutlineButtonStyle())
-                }
-            }
-            .font(.system(size: 12))
-        }
-
-        if whisper.status == .loading {
-            Text("The first load optimizes the model for your Mac's Neural Engine and can take a few minutes. After that it loads in seconds.")
-                .font(.system(size: 11.5)).foregroundStyle(Brand.muted)
-        }
-
-        SettingRow(title: whisper.customFolder == nil ? "Already have a model?" : "Using folder",
-                   detail: whisper.customFolder?.lastPathComponent) {
-            HStack(spacing: 8) {
-                Button("Choose Folder…") { whisper.chooseFolder() }.buttonStyle(OutlineButtonStyle())
-                if whisper.isDownloaded {
-                    Button("Show") { whisper.revealInFinder() }.buttonStyle(OutlineButtonStyle())
-                    Button(whisper.customFolder == nil ? "Delete" : "Stop Using") { whisper.deleteDownloadedModel() }
-                        .buttonStyle(OutlineButtonStyle())
-                }
-            }
-            .disabled(isBusy)
-        }
-    }
-
-    private var isBusy: Bool {
-        if case .downloading = whisper.status { return true }
-        return whisper.status == .loading
     }
 }
 
@@ -407,13 +246,13 @@ final class APIKeys: ObservableObject {
     /// One shared store, so Settings, the setup window and dictation always agree on the key.
     static let shared = APIKeys()
 
-    @Published var cloudSTT = SecretStore.get(.cloudSTT) ?? "" {
-        didSet { scheduleCommit() }
-    }
     @Published var anthropic = SecretStore.get(.anthropic) ?? "" {
         didSet { scheduleCommit() }
     }
     @Published var gemini = SecretStore.get(.gemini) ?? "" {
+        didSet { scheduleCommit() }
+    }
+    @Published var groq = SecretStore.get(.groq) ?? "" {
         didSet { scheduleCommit() }
     }
     @Published var elevenlabs = SecretStore.get(.elevenlabs) ?? "" {
@@ -446,9 +285,9 @@ final class APIKeys: ObservableObject {
 
     @MainActor
     private func commit() async {
-        SecretStore.set(cloudSTT, for: .cloudSTT)
         SecretStore.set(gemini, for: .gemini)
         SecretStore.set(elevenlabs, for: .elevenlabs)
+        SecretStore.set(groq, for: .groq)
 
         let key = SecretStore.clean(anthropic)
         let workspace = workspaceID.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -465,7 +304,7 @@ final class APIKeys: ObservableObject {
         UserDefaults.standard.set(workspace, forKey: "anthropicWorkspaceID")
         savedWorkspace = workspace
         guard SecretStore.set(key, for: .anthropic) || key.isEmpty else {
-            anthropicCheck = .failed("Couldn't save the key. Quit Echo, reopen, and paste it again")
+            anthropicCheck = .failed("Couldn't save the key. Quit NotypeX, reopen, and paste it again")
             return
         }
         savedAnthropic = key
@@ -507,7 +346,7 @@ struct KeyStatusLine: View {
             .font(.caption).foregroundStyle(.secondary)
         case .valid:
             Label("Key works", systemImage: "checkmark.circle.fill")
-                .font(.caption).foregroundStyle(Brand.teal)
+                .font(.caption).foregroundStyle(Brand.ready)
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.circle.fill")
                 .font(.caption).foregroundStyle(Brand.coral)

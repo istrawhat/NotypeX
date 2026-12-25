@@ -2,14 +2,15 @@ import AppKit
 import SwiftUI
 
 enum MainPage: String, CaseIterable, Identifiable {
-    case home, history, personalize, settings
+    case home, history, models, personalize, settings
     var id: String { rawValue }
-    var label: String { rawValue.capitalized }
+    var label: String { self == .personalize ? "Dictionary" : rawValue.capitalized }
     var icon: String {
         switch self {
         case .home: "house"
-        case .history: "clock.arrow.circlepath"
-        case .personalize: "wand.and.stars"
+        case .history: "clock"
+        case .models: "cube"
+        case .personalize: "character.book.closed"
         case .settings: "gearshape"
         }
     }
@@ -22,6 +23,8 @@ final class MainNav: ObservableObject {
     @Published var query = ""
     /// History entry showing its details.
     @Published var expanded: UUID?
+    /// Settings → API keys → Advanced is open.
+    @Published var showAdvanced = false
 }
 
 /// Echo's main window: opens at launch and from the Dock icon. Closing it keeps Echo running
@@ -40,12 +43,12 @@ final class HomeWindowController {
                 backing: .buffered,
                 defer: false
             )
-            window.title = "Echo"
+            window.title = "NotypeX"
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
-            window.backgroundColor = Brand.creamNS
+            window.backgroundColor = Brand.canvasNS
             window.minSize = NSSize(width: 880, height: 580)
             window.contentView = NSHostingView(rootView: MainView().environmentObject(AppState.shared))
             window.center()
@@ -69,17 +72,19 @@ struct MainView: View {
             Group {
                 switch nav.page {
                 case .home:
-                    ScrollView { HomePage(nav: nav).padding(36) }
+                    ScrollView { HomePage(nav: nav).padding(40) }
                 case .history:
-                    HistoryPage(nav: nav).padding(.horizontal, 36).padding(.top, 36)
+                    HistoryPage(nav: nav).padding(.horizontal, 40).padding(.top, 40)
+                case .models:
+                    ScrollView { ModelsPage().padding(40) }
                 case .personalize:
-                    ScrollView { PersonalizePage().padding(36) }
+                    ScrollView { PersonalizePage().padding(40) }
                 case .settings:
-                    ScrollView { SettingsPage().padding(36) }
+                    ScrollView { SettingsPage().padding(40) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Brand.cream)
+            .background(Brand.canvas)
         }
         .ignoresSafeArea()
     }
@@ -97,7 +102,7 @@ struct Sidebar: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .frame(width: 30, height: 30)
-                Text("Echo").font(Brand.display(24)).foregroundStyle(Brand.ink)
+                Text("NotypeX").font(Brand.display(19)).tracking(-0.2).foregroundStyle(Brand.ink)
             }
             .padding(.horizontal, 8)
             .padding(.top, 48) // clear the window's traffic lights
@@ -126,7 +131,7 @@ struct Sidebar: View {
         }
         .padding(.horizontal, 12)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Brand.surface)
+        .background(Brand.sidebar)
     }
 }
 
@@ -140,15 +145,19 @@ private struct NavItem: View {
             HStack(spacing: 10) {
                 Image(systemName: page.icon)
                     .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(selected ? Brand.gold : Brand.muted)
                     .frame(width: 18)
                 Text(page.label).font(.system(size: 13.5, weight: selected ? .semibold : .medium))
                 Spacer()
             }
-            .foregroundStyle(selected ? Brand.onLavender : Brand.muted)
+            .foregroundStyle(selected ? Brand.ink : Brand.muted)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background {
-                if selected { RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Brand.lavender) }
+                if selected {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Brand.raised)
+                        .shadow(color: .black.opacity(0.07), radius: 3, y: 1)
+                }
             }
             .contentShape(Rectangle())
         }
@@ -164,7 +173,7 @@ struct HomePage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            PageTitle(title: greeting, subtitle: "Hold \(state.hotkey.label) in any app and just speak.")
+            PageTitle(title: greeting)
 
             if !state.isReady {
                 Button { OnboardingController.shared.show() } label: {
@@ -182,54 +191,41 @@ struct HomePage: View {
                 .buttonStyle(PressableStyle())
             }
 
-            HStack(spacing: 14) {
-                StatCard(value: state.stats.words.formatted(), label: "words dictated", icon: "text.word.spacing")
-                StatCard(value: "\(state.stats.wordsPerMinute)", label: "words per minute", icon: "speedometer")
-                StatCard(value: "\(state.stats.minutesSaved) min", label: "saved vs typing", icon: "clock")
-                StatCard(value: "\(state.stats.dictations)", label: "dictations", icon: "waveform")
-            }
+            HeroCard()
 
-            HStack(alignment: .top, spacing: 18) {
-                VStack(alignment: .leading, spacing: 12) {
-                    CardHeader(title: "Dictate")
-                    TalkButton()
-                    LanguageSwitch()
-                    CleanupToggle()
-                }
-                .padding(18)
-                .frame(width: 340)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Brand.surface))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Brand.line))
+            StatsStrip(stats: state.stats)
 
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        CardHeader(title: "Recent")
-                        Spacer()
-                        if !state.entries.isEmpty {
-                            Button("See all") { nav.page = .history }
-                                .buttonStyle(.plain)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Brand.muted)
-                        }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    SectionLabel("Recent")
+                    Spacer()
+                    if !state.entries.isEmpty {
+                        Button("See all") { nav.page = .history }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Brand.muted)
                     }
-                    if state.entries.isEmpty {
-                        VStack(spacing: 6) {
-                            Text("Nothing yet").font(Brand.display(20, italic: true)).foregroundStyle(Brand.ink)
-                            Text("Your dictations will appear here.").font(.system(size: 12)).foregroundStyle(Brand.muted)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 180)
-                    } else {
-                        ForEach(state.entries.prefix(4)) { entry in
+                }
+                if state.entries.isEmpty {
+                    VStack(spacing: 6) {
+                        Text("Nothing yet").font(Brand.display(20)).foregroundStyle(Brand.ink)
+                        Text("Hold \(state.hotkey.label) in any app and speak.").font(.system(size: 12)).foregroundStyle(Brand.muted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 200)
+                    .cardSurface()
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(state.entries.prefix(6).enumerated()), id: \.element.id) { index, entry in
+                            if index > 0 { RowDivider() }
                             EntryRow(entry: entry, compact: true)
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .cardSurface()
                 }
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Brand.surface))
-                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Brand.line))
             }
         }
+        .frame(maxWidth: 760, alignment: .leading)
     }
 
     private var greeting: String {
@@ -240,41 +236,102 @@ struct HomePage: View {
     }
 }
 
-private struct StatCard: View {
-    let value: String
-    let label: String
-    let icon: String
+/// The one bold element: how to talk, what will write it, and a button to start.
+private struct HeroCard: View {
+    @EnvironmentObject var state: AppState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Brand.onLavender)
-                .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Brand.lavender))
-            Text(value)
-                .font(Brand.display(30))
-                .foregroundStyle(Brand.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+        let listening = state.phase == .listening
+        HStack(spacing: 24) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    if listening {
+                        Text("Listening…")
+                    } else {
+                        Text(state.shortcutMode == .hold ? "Hold" : "Press")
+                        Text(state.hotkey.label)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(Brand.goldOnDark)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(0.14)))
+                        Text("and speak")
+                    }
+                }
+                .font(Brand.display(24))
+                .foregroundStyle(.white)
+                Text(listening && !state.liveText.isEmpty ? state.liveText : summary)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.white.opacity(0.66))
+                    .lineLimit(1)
+                    .truncationMode(listening ? .head : .tail)
+            }
+            Spacer(minLength: 12)
+            Waveform(levels: listening ? state.levels : Self.resting, color: Brand.goldOnDark.opacity(listening ? 1 : 0.55))
+                .accessibilityHidden(true)
+            Button { state.toggleDictation() } label: {
+                Image(systemName: listening ? "stop.fill" : "mic.fill")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(listening ? .white : Color(hex: 0x1A1509))
+                    .frame(width: 54, height: 54)
+                    .background(Circle().fill(listening ? Color(hex: 0xE5483C) : Brand.goldOnDark))
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(listening ? "Stop dictating" : "Start dictating")
+        }
+        .padding(.horizontal, 26)
+        .padding(.vertical, 28)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Brand.hero)
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 6))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.08)))
+    }
+
+    private var summary: String {
+        guard state.engineIsSetUp else {
+            return "\(state.effectiveEngine.shortName) isn't set up yet, so On-device is used. See Models."
+        }
+        var parts = [state.language.shortLabel, state.effectiveEngine.shortName]
+        if state.polishEnabled { parts.append("cleaned by \(state.effectiveEngine == .gemini ? "Gemini" : state.cleanupEngine.label)") }
+        return parts.joined(separator: "  ·  ")
+    }
+
+    private static let resting: [Float] = [0.12, 0.2, 0.34, 0.52, 0.78, 0.6, 0.9, 0.66, 0.42, 0.56, 0.3, 0.2, 0.14, 0.1]
+}
+
+/// Words, speed, time saved and count in one quiet row.
+private struct StatsStrip: View {
+    let stats: DictationStats
+
+    var body: some View {
+        HStack(spacing: 0) {
+            item(stats.words.formatted(), "words")
+            divider
+            item("\(stats.wordsPerMinute)", "words per minute")
+            divider
+            item("\(stats.minutesSaved) min", "saved vs typing")
+            divider
+            item("\(stats.dictations)", "dictations")
+        }
+        .padding(.vertical, 16)
+        .cardSurface()
+    }
+
+    private var divider: some View { Rectangle().fill(Brand.line).frame(width: 1, height: 36) }
+
+    private func item(_ value: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(Brand.display(26)).foregroundStyle(Brand.ink).lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.system(size: 11.5)).foregroundStyle(Brand.muted)
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Brand.surface))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Brand.line))
+        .padding(.horizontal, 18)
     }
 }
 
 private struct CardHeader: View {
     let title: String
-
-    var body: some View {
-        Text(title.uppercased())
-            .font(.system(size: 10.5, weight: .semibold))
-            .tracking(0.9)
-            .foregroundStyle(Brand.muted)
-    }
+    var body: some View { SectionLabel(title) }
 }
 
 // MARK: History
@@ -309,7 +366,7 @@ struct HistoryPage: View {
             if filtered.isEmpty {
                 VStack(spacing: 6) {
                     Text(state.entries.isEmpty ? "Nothing yet" : "No matches")
-                        .font(Brand.display(22, italic: true)).foregroundStyle(Brand.ink)
+                        .font(Brand.display(22)).foregroundStyle(Brand.ink)
                     Text(state.entries.isEmpty ? "Hold \(state.hotkey.label) and speak to make your first dictation." : "Try a different word.")
                         .font(.system(size: 12.5)).foregroundStyle(Brand.muted)
                 }
@@ -359,9 +416,14 @@ private struct EntryRow: View {
             row
             if !compact && nav.expanded == entry.id { details }
         }
-        .padding(compact ? 10 : 14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(compact ? Brand.cream : Brand.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Brand.line))
+        .padding(.vertical, 12)
+        .padding(.horizontal, compact ? 0 : 16)
+        .background {
+            if !compact { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.surface) }
+        }
+        .overlay {
+            if !compact { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Brand.line) }
+        }
     }
 
     private var details: some View {
@@ -375,7 +437,7 @@ private struct EntryRow: View {
                     Button("Copy raw") { state.copyToClipboard(raw) }
                         .buttonStyle(.plain)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(state.justCopied == raw ? Brand.teal : Brand.muted)
+                        .foregroundStyle(state.justCopied == raw ? Brand.ready : Brand.muted)
                 }
             } else {
                 Text("Pasted exactly as heard.").font(.system(size: 12)).foregroundStyle(Brand.muted)
@@ -412,7 +474,7 @@ private struct EntryRow: View {
             HStack(spacing: 10) {
                 Button { state.copyToClipboard(entry.text) } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .foregroundStyle(copied ? Brand.teal : Brand.muted)
+                        .foregroundStyle(copied ? Brand.ready : Brand.muted)
                 }
                 .help("Copy")
                 if !compact {

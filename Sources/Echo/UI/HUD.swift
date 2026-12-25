@@ -63,6 +63,11 @@ struct HUDView: View {
             switch state.phase {
             case .listening:
                 PulsingDot()
+                if state.isEditing {
+                    Label("Edit", systemImage: "pencil")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Brand.goldOnDark)
+                }
                 if state.handsFree {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10, weight: .bold))
@@ -70,20 +75,20 @@ struct HUDView: View {
                         .help("Hands-free: press the shortcut to finish, Esc to cancel")
                 }
                 if state.liveText.isEmpty {
-                    Waveform(levels: state.levels, color: .white)
+                    Waveform(levels: state.levels, color: Brand.goldOnDark)
                 } else {
-                    Waveform(levels: Array(state.levels.suffix(8)), color: .white)
+                    Waveform(levels: Array(state.levels.suffix(8)), color: Brand.goldOnDark)
                     LiveText(text: state.liveText)
                 }
             case .transcribing:
                 ThinkingDots(color: .white)
                 if state.liveText.isEmpty {
-                    Text("Writing…").foregroundStyle(.white.opacity(0.8))
+                    Text(state.isEditing ? "Editing…" : "Writing…").foregroundStyle(.white.opacity(0.8))
                 } else {
                     LiveText(text: state.liveText)
                 }
             case .notice(let message):
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.lavender)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Brand.goldOnDark)
                 Text(message).lineLimit(1).foregroundStyle(.white.opacity(0.9))
             case .error(let message):
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Brand.coral)

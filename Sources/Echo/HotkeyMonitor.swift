@@ -105,6 +105,8 @@ final class HotkeyMonitor {
     /// Esc while a dictation is recording (only reported when `escapeCancels` is on).
     var onEscape: (() -> Void)?
     var escapeCancels = false
+    /// Space pressed while holding a modifier hotkey. Returns true if it locked the recording.
+    var onLock: (() -> Bool)?
     /// ⌥⇧V: paste the last dictation again.
     var onPasteLast: (() -> Void)?
     var pasteLastEnabled = true
@@ -120,6 +122,8 @@ final class HotkeyMonitor {
     private var isDown = false
     /// Set after an interrupt; ignore the hotkey until its modifiers are released.
     private var interrupted = false
+    /// Space just locked the recording: swallow its repeats until it's released.
+    private var spaceHeld = false
 
     // Shortcut recording: the next key press becomes the new hotkey instead of dictating.
     private var onRecorded: ((Hotkey?) -> Void)?
@@ -226,7 +230,17 @@ final class HotkeyMonitor {
             return true
         }
 
+        if spaceHeld, keyCode == 49, type != .flagsChanged {
+            if type == .keyUp { spaceHeld = false }
+            return true
+        }
         if hotkey.modifierOnly {
+            if type == .keyDown, isDown, keyCode == 49, onLock?() == true {
+                spaceHeld = true
+                isDown = false
+                interrupted = true // ignore the still-held modifiers until they're released
+                return true
+            }
             if type == .keyDown, isDown {
                 isDown = false
                 interrupted = true

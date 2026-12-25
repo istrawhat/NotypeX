@@ -106,13 +106,53 @@ enum RuleCleanup: String, Codable, CaseIterable, Identifiable {
     var label: String { self == .standard ? "As in Settings" : self == .on ? "On" : "Off" }
 }
 
-enum RuleStyle: String, Codable, CaseIterable, Identifiable {
-    case standard, casual, formal, custom
+/// The default writing style (Settings). Borrowed from Wispr Blow: formal, casual, very casual.
+enum WritingStyle: String, Codable, CaseIterable, Identifiable {
+    case asSpoken, casual, veryCasual, formal
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .standard: "As spoken"
-        case .casual: "Casual chat"
+        case .asSpoken: "As spoken"
+        case .casual: "Casual"
+        case .veryCasual: "Very casual"
+        case .formal: "Formal"
+        }
+    }
+
+    var example: String {
+        switch self {
+        case .asSpoken: "Punctuation fixed, words untouched."
+        case .casual: "Hey, are you free later? Let's catch up"
+        case .veryCasual: "hey are you free later lets catch up"
+        case .formal: "Hello, are you available later? Let us catch up."
+        }
+    }
+
+    /// Extra instruction for the cleanup model, or nil for "as spoken".
+    var note: String? {
+        switch self {
+        case .asSpoken: nil
+        case .casual:
+            "Keep it casual like a chat message: short sentences, no formal greetings or sign-offs, " +
+                "and no full stop at the end of a one-sentence message. Keep the speaker's words."
+        case .veryCasual:
+            "Make it read like a quick text message: all lowercase (except names and Bengali), " +
+                "minimal punctuation, no full stops at the end. Keep the speaker's words."
+        case .formal:
+            "This text goes into an email or document. Use complete sentences with proper capitalization and " +
+                "punctuation, and paragraph breaks where the speaker changes topic. Keep the speaker's words and meaning."
+        }
+    }
+}
+
+enum RuleStyle: String, Codable, CaseIterable, Identifiable {
+    case standard, casual, veryCasual, formal, custom
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .standard: "Default style"
+        case .casual: "Casual"
+        case .veryCasual: "Very casual"
         case .formal: "Formal"
         case .custom: "Custom…"
         }
@@ -128,16 +168,13 @@ struct AppRule: Codable, Identifiable, Equatable {
     var style: RuleStyle = .standard
     var instructions = ""
 
-    /// Extra instruction for Claude, or nil for "as spoken".
+    /// Extra instruction for the cleanup model, or nil to use the default style.
     var styleNote: String? {
         switch style {
         case .standard: nil
-        case .casual:
-            "This text goes into a chat app. Keep it casual: short sentences, no formal greetings or sign-offs, " +
-                "and no full stop at the end of a one-sentence message. Keep the speaker's words."
-        case .formal:
-            "This text goes into an email or document. Use complete sentences with proper capitalization and " +
-                "punctuation, and paragraph breaks where the speaker changes topic. Keep the speaker's words and meaning."
+        case .casual: WritingStyle.casual.note
+        case .veryCasual: WritingStyle.veryCasual.note
+        case .formal: WritingStyle.formal.note
         case .custom:
             instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : instructions
         }

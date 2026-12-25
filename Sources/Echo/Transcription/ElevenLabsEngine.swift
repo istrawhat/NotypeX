@@ -48,3 +48,7 @@ struct ElevenLabsEngine: TranscriptionEngine {
         return try JSONDecoder().decode(Result.self, from: data).text
     }
 }
+
+extension Data {
+    mutating func append(_ string: String) { append(Data(string.utf8)) }
+}

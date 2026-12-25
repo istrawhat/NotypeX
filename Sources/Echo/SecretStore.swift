@@ -8,10 +8,10 @@ import os
 /// build of Echo as a different app and asks for your password after each update.
 enum SecretStore {
     enum Key: String {
-        case cloudSTT = "cloud-stt"
         case anthropic = "anthropic"
         case gemini = "gemini"
         case elevenlabs = "elevenlabs"
+        case groq = "groq"
     }
 
     private static let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

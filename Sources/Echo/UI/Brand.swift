@@ -1,29 +1,35 @@
 import AppKit
 import SwiftUI
 
-/// Echo's palette: warm cream paper, ink-black type, lavender for actions, deep teal for
-/// "ready", coral for recording. The live indicator is a black pill with white bars.
-/// Every color has a dark-mode twin: warm charcoal paper with cream type.
+/// NotypeX's palette: clean neutrals, ink black and one champagne-gold accent.
+/// Gold marks what's chosen or live, ink is for actions, green only means "ready", red only
+/// means recording or a problem. Every color has a dark-mode twin.
 enum Brand {
-    static let cream = Color.dynamic(light: 0xFFFFEB, dark: 0x171715) // window background
-    static let surface = Color.dynamic(light: 0xF5F5E1, dark: 0x222220) // cards
-    static let line = Color.dynamic(light: 0xE4E4D0, dark: 0x34342F) // hairlines, inactive fills
-    static let ink = Color.dynamic(light: 0x1A1A1A, dark: 0xF4F4E6) // primary text
-    static let muted = Color.dynamic(light: 0x71716E, dark: 0x9C9C94) // secondary text
-    static let keycap = Color.dynamic(light: 0xFFFFFF, dark: 0x2E2E2A)
-    static let lavender = Color(hex: 0xF0D7FF)
-    static let onLavender = Color(hex: 0x1A1A1A) // text on lavender, in both modes
-    static let pill = Color(hex: 0x1A1A1A) // the dictation pill is black in both modes
-    static let teal = Color.dynamic(light: 0x034F46, dark: 0x0B6E61)
-    static let coral = Color(hex: 0xFF6C4C)
+    static let canvas = Color.dynamic(light: 0xFAFAF9, dark: 0x0F0F11) // window background
+    static let sidebar = Color.dynamic(light: 0xF2F1EE, dark: 0x151517)
+    static let surface = Color.dynamic(light: 0xFFFFFF, dark: 0x1A1A1D) // cards
+    static let line = Color.dynamic(light: 0xE8E6E1, dark: 0x2B2B30) // hairlines, inactive fills
+    static let ink = Color.dynamic(light: 0x151517, dark: 0xF4F3F0) // primary text
+    static let muted = Color.dynamic(light: 0x6B6A6F, dark: 0x9D9CA3) // secondary text
+    static let keycap = Color.dynamic(light: 0xFFFFFF, dark: 0x29292E)
+    static let raised = Color.dynamic(light: 0xFFFFFF, dark: 0x2A2A2F) // selected segment or nav item
 
-    static let creamNS = NSColor.dynamic(light: 0xFFFFEB, dark: 0x171715)
+    static let gold = Color.dynamic(light: 0xB4842F, dark: 0xE3BC72)
+    /// Gold for small text and tags: dark enough to read on white.
+    static let goldText = Color.dynamic(light: 0x80591A, dark: 0xE3BC72)
+    /// Gold on surfaces that are black in both modes (the pill, the Home hero).
+    static let goldOnDark = Color(hex: 0xE9C883)
+    static let ready = Color.dynamic(light: 0x1C7A52, dark: 0x63D19E)
+    static let coral = Color.dynamic(light: 0xD93A2F, dark: 0xFF6B5E) // recording, problems
 
-    /// Headline type: an elegant serif, like a printed page.
-    static func display(_ size: CGFloat, italic: Bool = false) -> Font {
-        let font = Font.system(size: size, weight: .regular, design: .serif)
-        return italic ? font.italic() : font
-    }
+    static let pill = Color(hex: 0x131315) // the dictation pill is black in both modes
+    static let hero = LinearGradient(colors: [Color(hex: 0x2A2723), Color(hex: 0x131315)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing)
+
+    static let canvasNS = NSColor.dynamic(light: 0xFAFAF9, dark: 0x0F0F11)
+
+    /// Headline type: the system face, semibold; it tightens itself at large sizes.
+    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold) }
 
     /// The icon's waveform: a voice that trails off into its echo.
     static let glyphHeights: [CGFloat] = [0.35, 0.7, 1.0, 0.62, 0.38]
@@ -54,15 +60,15 @@ enum Brand {
     }
 }
 
-/// Primary action: lavender pill with ink text.
-struct LavenderButtonStyle: ButtonStyle {
+/// Primary action: solid ink.
+struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12.5, weight: .semibold))
-            .foregroundStyle(Brand.onLavender)
+            .foregroundStyle(Brand.canvas)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.lavender))
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.ink))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }

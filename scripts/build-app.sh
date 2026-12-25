@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds Echo with SwiftPM and wraps it in a signed .app bundle (no Xcode needed).
+# Builds NotypeX with SwiftPM and wraps it in a signed .app bundle (no Xcode needed).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CONFIG="${1:-release}"
-APP="build/Echo.app"
+APP="build/NotypeX.app"
 
 # Native build system: the new default (swift-build) fails without full Xcode.
 SWIFTPM=(--build-system native -c "$CONFIG")
@@ -13,7 +13,7 @@ BIN="$(swift build "${SWIFTPM[@]}" --show-bin-path 2>/dev/null)/Echo"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/Echo"
+cp "$BIN" "$APP/Contents/MacOS/NotypeX"
 
 # App icon: Assets/AppIcon-1024.png (from scripts/make-icon.swift) → .icns
 ICONSET="build/AppIcon.iconset"
@@ -29,24 +29,25 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>Echo</string>
-    <key>CFBundleDisplayName</key><string>Echo</string>
+    <key>CFBundleName</key><string>NotypeX</string>
+    <key>CFBundleDisplayName</key><string>NotypeX</string>
+    <!-- Keeps the original Echo ID so permissions, settings and history carry over. -->
     <key>CFBundleIdentifier</key><string>app.echo.Echo</string>
-    <key>CFBundleExecutable</key><string>Echo</string>
+    <key>CFBundleExecutable</key><string>NotypeX</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.8.0</string>
-    <key>CFBundleVersion</key><string>9</string>
+    <key>CFBundleShortVersionString</key><string>0.11.1</string>
+    <key>CFBundleVersion</key><string>13</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>LSArchitecturePriority</key><array><string>arm64</string></array>
-    <key>NSMicrophoneUsageDescription</key><string>Echo listens while you hold the dictation key.</string>
-    <key>NSSpeechRecognitionUsageDescription</key><string>Echo transcribes your speech on-device.</string>
+    <key>NSMicrophoneUsageDescription</key><string>NotypeX listens while you hold the dictation key.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>NotypeX transcribes your speech on-device.</string>
 </dict>
 </plist>
 PLIST
 
-# Sign with a stable identity so macOS keeps Echo's permissions across rebuilds:
+# Sign with a stable identity so macOS keeps NotypeX's permissions across rebuilds:
 # $SIGN_IDENTITY if given, else the local one from scripts/setup-signing.sh, else ad-hoc
 # (ad-hoc builds lose Microphone/Accessibility on every rebuild).
 if [[ -z "${SIGN_IDENTITY:-}" ]] && security find-identity -p codesigning | grep -q "Echo Local Signing"; then

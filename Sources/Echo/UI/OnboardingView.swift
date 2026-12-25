@@ -20,7 +20,7 @@ final class OnboardingController {
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
-            window.backgroundColor = Brand.creamNS
+            window.backgroundColor = Brand.canvasNS
             window.contentView = NSHostingView(rootView: OnboardingView().environmentObject(AppState.shared))
             window.center()
             self.window = window
@@ -42,7 +42,7 @@ struct OnboardingView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
                     .frame(width: 72, height: 72)
-                (Text("Don't type, ").font(Brand.display(32)) + Text("just speak.").font(Brand.display(32, italic: true)))
+                (Text("Don't type, ").font(Brand.display(32)) + Text("just speak.").font(Brand.display(32)))
                     .foregroundStyle(Brand.ink)
                 Text("Hold a key, speak বাংলা or English, let go. Your words appear wherever you're typing.")
                     .font(.system(size: 13))
@@ -54,13 +54,13 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 StepRow(
                     number: 1, title: "Microphone",
-                    detail: "So Echo can hear you while you hold the key.",
+                    detail: "So NotypeX can hear you while you hold the key.",
                     done: state.micGranted,
                     action: ("Allow", Permissions.requestMicrophone)
                 )
                 StepRow(
                     number: 2, title: "Accessibility",
-                    detail: "Lets Echo notice the hotkey and type into other apps. Switch Echo on in the list. Already on but not ticked here? Click Reset, then switch it on again.",
+                    detail: "Lets NotypeX notice the hotkey and type into other apps. Switch NotypeX on in the list. Already on but not ticked here? Click Reset, then switch it on again.",
                     done: state.accessibilityGranted,
                     action: ("Open Settings", Permissions.requestAccessibility),
                     secondary: ("Reset", Permissions.resetAccessibility)
@@ -83,7 +83,7 @@ struct OnboardingView: View {
                     .buttonStyle(OutlineButtonStyle())
                 Spacer()
                 Button(state.isReady ? "Done" : "Finish Later") { OnboardingController.shared.close() }
-                    .buttonStyle(LavenderButtonStyle())
+                    .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -91,7 +91,7 @@ struct OnboardingView: View {
         .padding(.top, 34)
         .padding(.bottom, 24)
         .frame(width: 540)
-        .background(Brand.cream.ignoresSafeArea())
+        .background(Brand.canvas.ignoresSafeArea())
     }
 }
 
@@ -103,7 +103,7 @@ private struct StepIcon: View {
     var body: some View {
         ZStack {
             Circle()
-                .fill(done ? Brand.teal : Brand.line)
+                .fill(done ? Brand.ready : Brand.line)
                 .frame(width: 26, height: 26)
             if done {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
@@ -137,7 +137,7 @@ private struct StepRow: View {
             if !done {
                 VStack(alignment: .trailing, spacing: 6) {
                     Button(action.0, action: action.1)
-                        .buttonStyle(LavenderButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle())
                     if let secondary {
                         Button(secondary.0, action: secondary.1)
                             .buttonStyle(.plain)
@@ -147,7 +147,7 @@ private struct StepRow: View {
                     }
                 }
             } else {
-                Text("Granted").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Brand.teal)
+                Text("Granted").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Brand.ready)
             }
         }
         .padding(14)
@@ -174,7 +174,7 @@ private struct AICleanupStep: View {
                         .toggleStyle(.switch)
                         .controlSize(.small)
                         .labelsHidden()
-                        .tint(Brand.teal)
+                        .tint(Brand.gold)
                 }
                 Text("Claude removes fillers, fixes punctuation, applies your corrections, and spells বাংলা correctly.")
                     .font(.system(size: 11.5)).foregroundStyle(Brand.muted)
@@ -234,7 +234,7 @@ private struct TryItPanel: View {
         }
         .frame(maxWidth: .infinity, minHeight: 100)
         .padding(.horizontal, 16)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Brand.lavender.opacity(0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Brand.lavender, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Brand.gold.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Brand.gold.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
     }
 }

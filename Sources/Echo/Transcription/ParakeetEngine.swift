@@ -25,16 +25,13 @@ final class Parakeet: ObservableObject {
     static let modelsDirectory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Echo/Models/FluidAudio", isDirectory: true)
 
-    /// Set once a download has completed and loaded, so the UI can say "Downloaded".
-    private var downloaded: Bool {
-        get { UserDefaults.standard.bool(forKey: "parakeetDownloaded") }
-        set { UserDefaults.standard.set(newValue, forKey: "parakeetDownloaded") }
-    }
+    private static let folder = modelsDirectory.appendingPathComponent("parakeet-unified-en-0.6b", isDirectory: true)
 
-    /// Downloaded and loaded before, or the model files are already in Echo's folder.
+    /// Checks the big encoder file itself: a folder can be there with a download only partly done.
     var isDownloaded: Bool {
-        downloaded || FileManager.default.fileExists(
-            atPath: Self.modelsDirectory.appendingPathComponent("parakeet-unified-en-0.6b/parakeet_unified_encoder_int8.mlmodelc").path)
+        let weights = Self.folder.appendingPathComponent("parakeet_unified_encoder_int8.mlmodelc/weights/weight.bin")
+        let size = (try? weights.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return size > 100_000_000
     }
 
     private init() {
@@ -46,7 +43,12 @@ final class Parakeet: ObservableObject {
     @discardableResult
     func prepare() -> Task<UnifiedAsrManager, Error> {
         if let preparing { return preparing }
-        status = isDownloaded ? .loading : .downloading(0)
+        if isDownloaded {
+            status = .loading
+        } else {
+            status = .downloading(0)
+            try? FileManager.default.removeItem(at: Self.folder) // leftovers of a partial download
+        }
         let task = Task<UnifiedAsrManager, Error> {
             let started = Date()
             let manager = UnifiedAsrManager()
@@ -66,7 +68,6 @@ final class Parakeet: ObservableObject {
         Task {
             do {
                 manager = try await task.value
-                downloaded = true
                 status = .ready
             } catch {
                 preparing = nil
@@ -92,7 +93,6 @@ final class Parakeet: ObservableObject {
         preparing?.cancel()
         preparing = nil
         manager = nil
-        downloaded = false
         try? FileManager.default.removeItem(at: Self.modelsDirectory)
         status = .notDownloaded
     }

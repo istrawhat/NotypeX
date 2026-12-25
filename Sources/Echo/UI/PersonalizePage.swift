@@ -7,11 +7,12 @@ struct PersonalizePage: View {
     @ObservedObject private var rules = AppRules.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PageTitle(title: "Personalize", subtitle: "Teach Echo your words, and how each app should read.")
+        VStack(alignment: .leading, spacing: 26) {
+            PageTitle(title: "Dictionary", subtitle: "Teach NotypeX your words, and how each app should read.")
 
-            SettingsCard(icon: "character.book.closed", title: "Vocabulary",
-                         subtitle: "Names and terms Echo should spell right: people, places, products. Add the ways they get misheard and Echo fixes them every time. Every engine and Claude use this list.") {
+            SettingsGroup(title: "Vocabulary",
+                          footer: "Names and terms NotypeX should spell right, with the ways they get misheard. Every engine and the cleanup model use this list. With ElevenLabs, sending terms costs about 20% more per minute.") {
+              VStack(alignment: .leading, spacing: 10) {
                 if vocabulary.terms.isEmpty {
                     Text("No terms yet. Try Malaysia with “Malushya”, or your company name.")
                         .font(.system(size: 12))
@@ -35,18 +36,15 @@ struct PersonalizePage: View {
                         }
                     }
                 }
-                HStack {
-                    Button { vocabulary.add() } label: { Label("Add term", systemImage: "plus") }
-                        .buttonStyle(LavenderButtonStyle())
-                    Spacer()
-                    Text("With ElevenLabs, sending terms costs about 20% more per minute.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Brand.muted)
-                }
+                Button { vocabulary.add() } label: { Label("Add term", systemImage: "plus") }
+                    .buttonStyle(OutlineButtonStyle())
+              }
+              .padding(.vertical, 14)
             }
 
-            SettingsCard(icon: "app.badge", title: "App rules",
-                         subtitle: "Give an app its own cleanup and style, for example casual in WhatsApp and formal in Mail. Styles use Claude. Other apps follow Settings.") {
+            SettingsGroup(title: "App rules",
+                          footer: "Give an app its own cleanup and style, for example very casual in WhatsApp and formal in Mail. Other apps use the style in Settings.") {
+              VStack(alignment: .leading, spacing: 10) {
                 if rules.rules.isEmpty {
                     Text("No app rules yet.")
                         .font(.system(size: 12))
@@ -81,12 +79,12 @@ struct PersonalizePage: View {
                                 .padding(.leading, 36)
                         }
                     }
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Brand.cream))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Brand.line))
+                    .padding(.vertical, 4)
                 }
                 Button { rules.addFromPicker() } label: { Label("Add app…", systemImage: "plus") }
-                    .buttonStyle(LavenderButtonStyle())
+                    .buttonStyle(OutlineButtonStyle())
+              }
+              .padding(.vertical, 14)
             }
         }
         .frame(maxWidth: 700, alignment: .leading)
